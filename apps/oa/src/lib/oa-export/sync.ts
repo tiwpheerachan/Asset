@@ -74,8 +74,10 @@ export type OaSyncResult = { pages: number; count: number; cursor: string; done:
  * ซิงก์ OA ทีละชุด (ต่อจาก cursor เดิม)
  * @param reset    true = เริ่มดึงใหม่ตั้งแต่ต้น (ล้าง cursor)
  * @param maxPages กันไม่ให้ยาวเกินใน 1 รอบ (ค่อยรันซ้ำต่อ cursor ได้)
+ * @param budgetMs เวลาสูงสุดต่อรอบ — ครบแล้วหยุดหลังจบหน้าปัจจุบัน ให้ตอบกลับทันก่อนผู้เรียก timeout
+ *                 (งานที่เหลือรอบถัดไปดึงต่อจาก cursor เอง)
  */
-export async function syncOa(opts: { reset?: boolean; maxPages?: number; source?: string } = {}): Promise<OaSyncResult> {
+export async function syncOa(opts: { reset?: boolean; maxPages?: number; source?: string; budgetMs?: number } = {}): Promise<OaSyncResult> {
   if (!oaExportReady()) throw new Error("ยังไม่ได้ตั้ง OA_EXPORT_URL / OA_EXPORT_KEY");
   const started = Date.now();
   await syncForms();
@@ -95,6 +97,7 @@ export async function syncOa(opts: { reset?: boolean; maxPages?: number; source?
     pages++;
     more = Boolean(page.more);
     if (!more) break;
+    if (opts.budgetMs && Date.now() - started > opts.budgetMs) break;
   }
   // บันทึกประวัติการซิงก์รอบนี้ (ไม่ให้ล้มถ้า log พลาด)
   try {
