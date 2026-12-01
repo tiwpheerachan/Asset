@@ -201,7 +201,9 @@ export const OAUI: Record<string, Tri> = {
   kindStatus: { th: "เปลี่ยนสถานะ", en: "Status change", zh: "状态变更" },
   kindNode: { th: "เปลี่ยนขั้น/ผู้ดำเนินการ", en: "Step/handler change", zh: "节点/处理人变更" },
   noHistory: { th: "ยังไม่มีประวัติ", en: "No history yet", zh: "暂无历史" },
-  autoOn: { th: "ดึงอัตโนมัติทุก 30 นาที", en: "Auto-sync every 30 min", zh: "每 30 分钟自动同步" },
+  autoOn: { th: "ดึงอัตโนมัติทุกชั่วโมง · ล่าสุด {t}", en: "Auto-sync hourly · last {t}", zh: "每小时自动同步 · 最近 {t}" },
+  autoStale: { th: "ดึงอัตโนมัติหยุด · ล่าสุด {t}", en: "Auto-sync stopped · last {t}", zh: "自动同步已停止 · 最近 {t}" },
+  autoNever: { th: "ยังไม่มีการดึงอัตโนมัติ", en: "No auto-sync yet", zh: "尚未自动同步" },
   // หน้าประวัติแยก
   histPageTitle: { th: "ประวัติการซิงก์ & การเปลี่ยนแปลง", en: "Sync & Change History", zh: "同步与变更历史" },
   histPageSub: { th: "บันทึกทุกรอบการดึงข้อมูล และทุกการเปลี่ยนสถานะ/อนุมัติของเอกสาร", en: "Every sync run and every status/approval change of documents", zh: "记录每次同步与每次单据状态/审批变更" },
