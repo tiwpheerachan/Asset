@@ -51,8 +51,12 @@ export type VerifiedBody = { ok: true; body: Record<string, unknown> } | { ok: f
  * แกะ request ที่เข้ามาให้เป็น JSON ที่เชื่อถือได้
  * ผ่านได้ทางใดทางหนึ่ง: ลายเซ็นถูกต้อง (เมื่อเปิดเข้ารหัส) หรือ verification token ตรง
  */
-export function readVerified(headers: Headers, rawBody: string): VerifiedBody {
-  const cfg = larkConfig();
+export function readVerified(
+  headers: Headers,
+  rawBody: string,
+  keys: { encryptKey: string; verificationToken: string } = larkConfig(),
+): VerifiedBody {
+  const cfg = keys;
 
   let text = rawBody;
   let parsed: Record<string, unknown>;
@@ -63,7 +67,7 @@ export function readVerified(headers: Headers, rawBody: string): VerifiedBody {
   }
 
   if (typeof parsed.encrypt === "string") {
-    if (!cfg.encryptKey) return { ok: false, error: "payload เข้ารหัสมา แต่ยังไม่ได้ตั้ง LARK_ENCRYPT_KEY" };
+    if (!cfg.encryptKey) return { ok: false, error: "payload เข้ารหัสมา แต่ยังไม่ได้ตั้ง encrypt key" };
     if (!verifySignature(headers, rawBody, cfg.encryptKey)) {
       return { ok: false, error: "ลายเซ็นไม่ถูกต้อง" };
     }

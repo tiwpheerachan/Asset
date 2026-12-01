@@ -22,7 +22,7 @@ async function run(req: Request) {
     return NextResponse.json({ ok: false, error: "not_configured" }, { status: 400 });
   }
   try {
-    const r = await syncOa({ maxPages: 400 });
+    const r = await syncOa({ maxPages: 400, source: "cron" });
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 500 });

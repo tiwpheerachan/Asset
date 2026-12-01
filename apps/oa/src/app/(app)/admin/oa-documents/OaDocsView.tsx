@@ -122,7 +122,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="flex flex-col gap-1"><span className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{label}</span>{children}</label>;
 }
 
-export default function OaDocsView({ ready, total, forms, depts = [], initial = {} }: { ready: boolean; total: number; forms: Form[]; depts?: string[]; initial?: Initial }) {
+export default function OaDocsView({ ready, total, forms, depts = [], initial = {}, auto = null }: { ready: boolean; total: number; forms: Form[]; depts?: string[]; initial?: Initial; auto?: { at: string; stale: boolean } | null }) {
   const { locale } = useI18n();
   const statusLabel = (k: string) => (k === "" ? tri(OAUI.allStatus, locale) : statusByKey(k, locale));
   const L = (k: keyof typeof OAUI) => tri(OAUI[k], locale);
@@ -174,7 +174,11 @@ export default function OaDocsView({ ready, total, forms, depts = [], initial = 
           {ready ? `${L("linked")} · ${total.toLocaleString()} ${L("docs")}` : L("notset")}
         </span>
         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700">{L("source")}: Feishu (審批)</span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{L("autoOn")}</span>
+        {auto && !auto.stale ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{L("autoOn").replace("{t}", auto.at)}</span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] text-red-700"><span className="h-1.5 w-1.5 rounded-full bg-red-500" />{auto ? L("autoStale").replace("{t}", auto.at) : L("autoNever")}</span>
+        )}
         <button className="btn btn-ghost group inline-flex h-9 items-center gap-1.5 text-sm" disabled={pending || !ready} onClick={sync}><IconRefresh className={`transition-transform ${pending ? "oa-spin" : "group-hover:rotate-180"}`} />{pending ? L("working") : L("syncNow")}</button>
         <Link href="/admin/oa-history" className="btn btn-ghost group inline-flex h-9 items-center gap-1.5 text-sm"><IconHistory className="text-gray-500 transition-transform group-hover:-rotate-12" />{L("history")}</Link>
         {msg && <span className="text-xs text-gray-500">{msg}</span>}

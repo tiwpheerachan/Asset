@@ -50,7 +50,20 @@ async function upsertOne(oa: OaDoc): Promise<void> {
       `INSERT INTO feishu_records (table_id, record_id, fields, modified_time, origin, synced_at)
        VALUES (?, ?, ?::jsonb, ?, 'lark', utc_now_text())
        ON CONFLICT (table_id, record_id)
-       DO UPDATE SET fields = EXCLUDED.fields, modified_time = EXCLUDED.modified_time, synced_at = utc_now_text()`,
+       DO UPDATE SET
+         -- ถ้าเคยได้สถานะสดจาก event ของ Feishu (fields.live) ที่ใหม่กว่าข้อมูลรอบนี้
+         -- ให้คงสถานะสดไว้ ไม่ให้ Export API ที่ยังตามไม่ทันทับย้อนกลับ (ดู live.ts)
+         fields = CASE
+           WHEN feishu_records.fields->'live' IS NOT NULL
+            AND (feishu_records.fields->'live'->>'ms')::bigint > EXCLUDED.modified_time
+           THEN jsonb_set(
+                  jsonb_set(EXCLUDED.fields, '{status}', feishu_records.fields->'live'->'status'),
+                  '{fields}', COALESCE(EXCLUDED.fields->'fields', '{}'::jsonb) || COALESCE(feishu_records.fields->'live'->'patch', '{}'::jsonb)
+                ) || jsonb_build_object('live', feishu_records.fields->'live')
+           ELSE EXCLUDED.fields
+         END,
+         modified_time = GREATEST(feishu_records.modified_time, EXCLUDED.modified_time),
+         synced_at = utc_now_text()`,
     )
     .run(oa.form_code, oa.oa_key, JSON.stringify(oa).replace(/\u0000/g, "").replace(/\\u0000/g, ""), epoch(oa.updated_at));
 }
@@ -154,6 +167,14 @@ export async function oaForms(): Promise<{ form_code: string; name: string; sour
         ORDER BY t.name`,
     )
     .all();
+}
+
+/** รอบดึงอัตโนมัติ (cron) ที่สำเร็จล่าสุด — ไว้บอกบนหน้าว่าตัวตั้งเวลายังทำงานอยู่ไหม */
+export async function oaLastAutoSync(): Promise<string | null> {
+  const r = await db
+    .prepare(`SELECT to_char(MAX(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at FROM oa_sync_log WHERE source = 'cron' AND ok`)
+    .get<{ at: string | null }>();
+  return r?.at ?? null;
 }
 
 /** นับ OA ทั้งหมดที่ซิงก์แล้ว */

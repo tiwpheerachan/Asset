@@ -60,6 +60,12 @@ services:
       # กุญแจป้องกัน endpoint /api/oa-export/sync (ให้ตัวตั้งเวลา เช่น cron-job.org ยิงเข้ามาได้)
       - key: OA_SYNC_SECRET
         sync: false
+      # รับ event อนุมัติสดจากแอป Feishu "OA Base Reader" ที่ /api/feishu/events
+      # (Developer Console ของแอปนั้น → Event Subscription → Verification Token / Encrypt Key)
+      - key: FEISHU_BASE_VERIFICATION_TOKEN
+        sync: false
+      - key: FEISHU_BASE_ENCRYPT_KEY
+        sync: false
 
   # ---------- เว็บที่ 2: Asset (ระบบทรัพย์สินถาวร) ----------
   - type: web

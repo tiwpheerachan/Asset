@@ -8,7 +8,8 @@ import { larkConfig } from "@/lib/lark/config";
 import { translator } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/locales";
 import { cardReply, parseCardCallback } from "@/lib/lark/callback";
-import { handleApprovalEvent } from "@/lib/lark/approval";
+import { handleApprovalEvent, parseApprovalEvent } from "@/lib/lark/approval";
+import { applyLiveApproval } from "@/lib/oa-export/live";
 import { applyLarkStatusToRequest } from "@/lib/lark/approval-bridge";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,12 @@ export async function POST(req: Request) {
     const appr = await handleApprovalEvent(body);
     if (appr.handled) {
       await applyLarkStatusToRequest(appr.oaRequestId, appr.status);
+      // อัปเดตสถานะเอกสาร OA (จาก Feishu) ในหน้าเอกสาร OA ทันที ไม่ต้องรอรอบดึงชั่วโมงถัดไป
+      const ev = parseApprovalEvent(body);
+      if (ev) {
+        const r = await applyLiveApproval(ev).catch((e) => ({ matched: false, reason: (e as Error).message }));
+        console.log(`[oa-live] ${ev.instanceCode} ${ev.status} →`, r);
+      }
       return NextResponse.json({ ok: true });
     }
   } catch {

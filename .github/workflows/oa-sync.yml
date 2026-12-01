@@ -1,0 +1,24 @@
+# ดึงเอกสาร OA จาก Export API เข้า shd-oa ทุกชั่วโมง (แทน cron-job.org)
+# ต้องตั้ง Repository secret: OA_SYNC_SECRET (ค่าเดียวกับใน Render → shd-oa → Environment)
+# GitHub รัน schedule เฉพาะบน default branch (main) และอาจช้ากว่าเวลาที่ตั้งได้หลายนาที
+name: OA hourly sync
+
+on:
+  schedule:
+    - cron: "5 * * * *"   # นาทีที่ 5 ของทุกชั่วโมง (เลี่ยงช่วงต้นชั่วโมงที่คิว GitHub แน่น)
+  workflow_dispatch: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger sync on shd-oa
+        env:
+          OA_SYNC_SECRET: ${{ secrets.OA_SYNC_SECRET }}
+        run: |
+          if [ -z "$OA_SYNC_SECRET" ]; then echo "::error::ยังไม่ได้ตั้ง secret OA_SYNC_SECRET"; exit 1; fi
+          # เว็บแพ็กเกจฟรีอาจหลับ — ครั้งแรกปลุกก่อน แล้วค่อยสั่งซิงก์
+          curl -s -o /dev/null -m 120 https://shd-oa.onrender.com/login || true
+          curl -fsS -m 300 -X POST https://shd-oa.onrender.com/api/oa-export/sync \
+            -H "Authorization: Bearer $OA_SYNC_SECRET"

@@ -517,6 +517,8 @@ CREATE INDEX IF NOT EXISTS fr_sday   ON feishu_records(r_sday);
 CREATE INDEX IF NOT EXISTS fr_dept   ON feishu_records(r_dept);
 CREATE INDEX IF NOT EXISTS fr_tbl    ON feishu_records(table_id);
 CREATE INDEX IF NOT EXISTS fr_search ON feishu_records USING gin (r_search gin_trgm_ops);
+-- หาเอกสารจาก instance_code ตอนได้ event อนุมัติจาก Feishu (lib/oa-export/live.ts)
+CREATE INDEX IF NOT EXISTS fr_instance ON feishu_records ((fields->'fields'->>'instance_code'));
 
 CREATE OR REPLACE FUNCTION feishu_records_scalars() RETURNS trigger AS $BODY$
 DECLARE amt_key text; sdig text; ddig text;
