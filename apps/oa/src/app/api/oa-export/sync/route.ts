@@ -22,9 +22,9 @@ async function run(req: Request) {
     return NextResponse.json({ ok: false, error: "not_configured" }, { status: 400 });
   }
   try {
-    // ตัวตั้งเวลา (GitHub Actions) รอได้ 5 นาที — หยุดที่ ~2 นาที (+หน้าสุดท้ายที่กำลังทำ) แล้วตอบกลับ งานค้างรอบหน้าดึงต่อเอง
+    // ตัวตั้งเวลา (GitHub Actions) รอได้ 5 นาที — หยุดที่ ~3 นาทีแล้วตอบกลับ งานค้างรอบหน้าดึงต่อเอง
     // (รอบแรกหลังว่างนานอาจมีค้างหลายหมื่นใบ ถ้าไม่จำกัดจะ timeout ทุกรอบ)
-    const r = await syncOa({ maxPages: 400, budgetMs: 120_000, source: "cron" });
+    const r = await syncOa({ maxPages: 400, budgetMs: 180_000, source: "cron" });
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 500 });
