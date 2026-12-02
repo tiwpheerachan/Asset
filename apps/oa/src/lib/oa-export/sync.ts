@@ -44,11 +44,21 @@ export async function syncForms(): Promise<{ form_code: string; form_name: strin
   return forms;
 }
 
-async function upsertOne(oa: OaDoc): Promise<void> {
+/**
+ * บันทึกทั้งหน้าในคำสั่งเดียว (เดิมทีละใบ = 500 รอบไป-กลับฐานข้อมูลต่อหน้า ช้าจน cron timeout)
+ * - ตัดใบซ้ำในหน้าเดียวกันออก (เก็บตัวท้าย) — ไม่งั้น ON CONFLICT จะ error "affect row a second time"
+ * - trigger ต่อแถว (scalars / changelog) ยังทำงานเหมือนเดิม
+ */
+async function upsertPage(items: OaDoc[]): Promise<number> {
+  const uniq = new Map<string, { t: string; k: string; f: OaDoc; m: number }>();
+  for (const oa of items) uniq.set(`${oa.form_code}\u0001${oa.oa_key}`, { t: oa.form_code, k: oa.oa_key, f: oa, m: epoch(oa.updated_at) });
+  if (!uniq.size) return 0;
+  const payload = JSON.stringify([...uniq.values()]).replace(/\\u0000/g, "");
   await db
     .prepare(
       `INSERT INTO feishu_records (table_id, record_id, fields, modified_time, origin, synced_at)
-       VALUES (?, ?, ?::jsonb, ?, 'lark', utc_now_text())
+       SELECT e->>'t', e->>'k', e->'f', (e->>'m')::bigint, 'lark', utc_now_text()
+         FROM jsonb_array_elements(?::jsonb) AS e
        ON CONFLICT (table_id, record_id)
        DO UPDATE SET
          -- ถ้าเคยได้สถานะสดจาก event ของ Feishu (fields.live) ที่ใหม่กว่าข้อมูลรอบนี้
@@ -65,7 +75,8 @@ async function upsertOne(oa: OaDoc): Promise<void> {
          modified_time = GREATEST(feishu_records.modified_time, EXCLUDED.modified_time),
          synced_at = utc_now_text()`,
     )
-    .run(oa.form_code, oa.oa_key, JSON.stringify(oa).replace(/\u0000/g, "").replace(/\\u0000/g, ""), epoch(oa.updated_at));
+    .run(payload);
+  return uniq.size;
 }
 
 export type OaSyncResult = { pages: number; count: number; cursor: string; done: boolean };
@@ -88,10 +99,7 @@ export async function syncOa(opts: { reset?: boolean; maxPages?: number; source?
   let more = true;
   while (pages < max) {
     const page = await fetchOaPage({ after, limit: 500 });
-    for (const oa of page.items) {
-      await upsertOne(oa);
-      count++;
-    }
+    count += await upsertPage(page.items);
     after = page.next || after;
     await setCursor(after);
     pages++;
