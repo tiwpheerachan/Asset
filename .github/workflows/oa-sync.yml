@@ -20,5 +20,20 @@ jobs:
           if [ -z "$OA_SYNC_SECRET" ]; then echo "::error::ยังไม่ได้ตั้ง secret OA_SYNC_SECRET"; exit 1; fi
           # เว็บแพ็กเกจฟรีอาจหลับ — ครั้งแรกปลุกก่อน แล้วค่อยสั่งซิงก์
           curl -s -o /dev/null -m 120 https://shd-oa.onrender.com/login || true
-          curl -fsS -m 300 -X POST https://shd-oa.onrender.com/api/oa-export/sync \
-            -H "Authorization: Bearer $OA_SYNC_SECRET"
+          # ไม่ใช้ curl -f เพื่อให้เห็นข้อความ error จากเว็บ (เดิมล้มแล้วไม่รู้สาเหตุ)
+          # รอได้ถึง 9 นาที — รอบที่ใบค้างเยอะใช้เวลานาน (ข้อมูลที่ดึงแล้วไม่หายแม้จะหมดเวลา)
+          set +e
+          code=$(curl -sS -m 540 -o resp.txt -w "%{http_code}" -X POST https://shd-oa.onrender.com/api/oa-export/sync \
+            -H "Authorization: Bearer $OA_SYNC_SECRET")
+          rc=$?
+          set -e
+          echo "HTTP $code"
+          cat resp.txt 2>/dev/null || true
+          echo
+          if [ $rc -eq 28 ]; then
+            echo "::error::หมดเวลารอคำตอบ (9 นาที) — เว็บอาจยังดึงต่ออยู่ ดูป้าย 'ล่าสุด' ในหน้าเอกสาร OA"; exit 1
+          elif [ $rc -ne 0 ]; then
+            echo "::error::เรียกเว็บไม่สำเร็จ (curl exit $rc)"; exit 1
+          elif [ "$code" != "200" ]; then
+            echo "::error::เว็บตอบ HTTP $code: $(head -c 500 resp.txt)"; exit 1
+          fi
