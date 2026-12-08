@@ -1839,6 +1839,23 @@ export async function addManagerMemberAction(form: FormData) {
   revalidatePath(`/admin/forms/${template_id}`);
 }
 
+/** ให้ผู้จัดทำเลือกผู้อนุมัติของขั้นนี้เองตอนยื่น — ขั้นละหนึ่งแถว */
+export async function addPickMemberAction(form: FormData) {
+  await requireAdmin();
+  const node_id = Number(form.get("node_id"));
+  const template_id = Number(form.get("template_id"));
+  if (!node_id) return;
+  const dup = await db
+    .prepare("SELECT 1 FROM flow_node_members WHERE node_id = ? AND source = 'PICK'")
+    .get(node_id);
+  if (!dup) {
+    await db.prepare(
+      "INSERT INTO flow_node_members (node_id, source, job_role, user_id, scope, level) VALUES (?, 'PICK', '', NULL, 'ANY', 1)",
+    ).run(node_id);
+  }
+  revalidatePath(`/admin/forms/${template_id}`);
+}
+
 export async function deleteNodeMemberAction(form: FormData) {
   await requireAdmin();
   await db.prepare("DELETE FROM flow_node_members WHERE id=?").run(Number(form.get("id")));

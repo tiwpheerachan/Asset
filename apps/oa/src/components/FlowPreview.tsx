@@ -39,6 +39,7 @@ export default function FlowPreview({
   avatars = {},
   missing,
   missingManager = [],
+  missingPick = [],
   prelim,
   heading,
 }: {
@@ -46,6 +47,7 @@ export default function FlowPreview({
   avatars?: Record<number, string>;
   missing: JobRole[];
   missingManager?: number[];
+  missingPick?: { node_id: number; name: string }[];
   prelim: boolean;
   heading?: string;
 }) {
@@ -74,6 +76,12 @@ export default function FlowPreview({
       {missingManager.length > 0 && (
         <div className="rounded-xl tone-amber px-3 py-2 text-sm ring-1">
           {t("flow.preview.missingManager")}
+        </div>
+      )}
+
+      {missingPick.length > 0 && (
+        <div className="rounded-xl tone-amber px-3 py-2 text-sm ring-1">
+          {t("pick.missing")}
         </div>
       )}
 

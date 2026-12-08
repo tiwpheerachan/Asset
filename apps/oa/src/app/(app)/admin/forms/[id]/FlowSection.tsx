@@ -7,6 +7,7 @@ import {
   reorderNodesAction,
   deleteNodeMemberAction,
   addManagerMemberAction,
+  addPickMemberAction,
   saveNodeAction,
   toggleNodeAction,
   type ActionState,
@@ -387,6 +388,15 @@ function MemberEditor({
         </select>
         <button className="btn btn-soft h-10 px-3 text-sm">{t("builder.member.addManager")}</button>
       </form>
+
+      {/* ผู้จัดทำเลือกผู้อนุมัติเองตอนยื่น (ขั้นละหนึ่งแถวพอ — เลือกได้หลายคน) */}
+      {!node.members.some((m) => m.source === "PICK") && (
+        <form action={addPickMemberAction} className="mt-2">
+          <input type="hidden" name="node_id" value={node.id} />
+          <input type="hidden" name="template_id" value={template.id} />
+          <button className="btn btn-soft h-10 px-3 text-sm">{t("builder.member.addPick")}</button>
+        </form>
+      )}
     </div>
   );
 }
