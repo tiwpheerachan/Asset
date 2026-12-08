@@ -36,6 +36,7 @@ export default function RequestForm({
   requester,
   request,
   files = [],
+  prefill,
 }: {
   template: FormTemplate;
   avatars?: Record<number, string>;
@@ -48,13 +49,15 @@ export default function RequestForm({
   request?: RequestWithMeta;
   /** ไฟล์ที่แนบไว้แล้ว — ใช้แสดงไฟล์ในเซลล์ของตารางตอนกลับมาแก้ร่าง */
   files?: CellFile[];
+  /** ค่าตั้งต้นของฟอร์มใหม่ (คัดลอกจากคำขอเดิม) — ใช้เมื่อไม่ได้แก้คำขอที่มีอยู่ */
+  prefill?: FormValues;
 }) {
   const t = useT();
   const editing = Boolean(request);
   const [state, action] = useActionState(saveRequestAction, initial);
 
   const [values, setValues] = useState<FormValues>(() => {
-    const saved = request ? parseJson<FormValues>(request.data, {}) : {};
+    const saved = request ? parseJson<FormValues>(request.data, {}) : (prefill ?? {});
     const out: FormValues = {};
     for (const f of fields) {
       if (!isValueField(f)) continue;

@@ -276,6 +276,12 @@ export const MESSAGES = {
   "common.next": { th: "ถัดไป", en: "Next", zh: "下一页" },
   "common.pageOf": { th: "หน้า {page} จาก {pages}", en: "Page {page} of {pages}", zh: "第 {page} / {pages} 页" },
   "list.exportCsv": { th: "ส่งออก CSV", en: "Export CSV", zh: "导出 CSV" },
+  "copy.action": { th: "คัดลอกไปยื่นใหม่", en: "Copy & resubmit", zh: "复制并重新提交" },
+  "copy.banner": {
+    th: "คัดลอกข้อมูลจาก {docNo} แล้ว — ตรวจ/แก้ให้เรียบร้อยก่อนส่ง · ไฟล์แนบต้องแนบใหม่ และวันที่เอกสารเป็นวันนี้",
+    en: "Copied from {docNo} — review and edit before submitting · attachments must be added again and the document date is today",
+    zh: "已从 {docNo} 复制 — 提交前请检查修改 · 附件需重新上传，单据日期为今天",
+  },
   "list.filter.anyStatus": { th: "ทุกสถานะ", en: "Any status", zh: "全部状态" },
   "list.filter.anyType": { th: "ทุกประเภท", en: "Any type", zh: "全部类型" },
   "list.filter.from": { th: "ตั้งแต่วันที่", en: "From", zh: "起始日期" },
