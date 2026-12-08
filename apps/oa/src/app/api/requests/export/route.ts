@@ -3,9 +3,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { listRequestsForTable } from "@/lib/queries";
 import { getT } from "@/lib/i18n/server";
 import { STATUS_LABEL } from "@/lib/types";
+import * as XLSX from "xlsx";
 
 /**
- * ส่งออกรายการคำขอเป็น CSV — ใช้ตัวกรองชุดเดียวกับหน้ารายการ
+ * ส่งออกรายการคำขอเป็น CSV หรือ Excel (?format=xlsx) — ใช้ตัวกรองชุดเดียวกับหน้ารายการ
  * และผ่านสิทธิ์การมองเห็นตัวเดียวกัน คนส่งออกจึงได้เฉพาะที่ตัวเองมีสิทธิ์เห็นอยู่แล้ว
  */
 
@@ -59,28 +60,47 @@ export async function GET(req: Request) {
     t("list.exportLink"),
   ];
 
-  const lines = [header.map(cell).join(",")];
-  for (const r of rows) {
+  const data: (string | number)[][] = rows.map((r) => {
     // ค้างอยู่ที่ใคร — มีความหมายเฉพาะฉบับที่ยังเดินอยู่
-    //
-    // เดิมถามผู้อนุมัติทีละใบในลูปนี้ ซึ่งเป็นคำสั่งฐานข้อมูลหนึ่งครั้งต่อหนึ่งแถว —
-    // ส่งออกพันแถวคือวิ่งข้ามเครือข่ายพันรอบ ตอนนี้ listRequestsForTable ดึงมาให้
-    // พร้อมกันทั้งชุดในคำสั่งเดียวแล้ว
+    // (listRequestsForTable ดึงผู้อนุมัติมาให้พร้อมกันทั้งชุดในคำสั่งเดียวแล้ว)
     const waiting = r.status === "PENDING" ? r.current_handlers.join(" / ") : "";
-
-    lines.push(
-      [
-        r.doc_no, r.template_name, r.title, r.requester_name, r.requester_department,
-        r.amount ?? "", r.doc_date, t(`status.${r.status}`),
-        r.submitted_at ?? "", r.closed_at ?? "", waiting,
-        `${base}/requests/${r.id}`,
-      ].map(cell).join(","),
-    );
-  }
+    return [
+      r.doc_no, r.template_name, r.title, r.requester_name, r.requester_department ?? "",
+      r.amount ?? "", r.doc_date, t(`status.${r.status}`),
+      r.submitted_at ?? "", r.closed_at ?? "", waiting,
+      `${base}/requests/${r.id}`,
+    ];
+  });
 
   const stamp = new Date().toISOString().slice(0, 10);
+
+  if (sp.get("format") === "xlsx") {
+    // ยอดเงินเป็นตัวเลขจริง (รวม/กรองใน Excel ได้) ส่วนข้อความผ่าน xlsx ซึ่งเก็บเป็น string
+    // อยู่แล้ว ไม่ถูกตีความเป็นสูตร จึงไม่ต้องเติม ' กัน formula injection แบบ CSV
+    const ws = XLSX.utils.aoa_to_sheet([header, ...data]);
+    ws["!cols"] = [14, 18, 36, 20, 18, 14, 12, 14, 18, 18, 24, 40].map((wch) => ({ wch }));
+    ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: data.length, c: header.length - 1 } }) };
+    // ลิงก์กดได้ในคอลัมน์สุดท้าย
+    const linkCol = header.length - 1;
+    data.forEach((row, i) => {
+      const ref = XLSX.utils.encode_cell({ r: i + 1, c: linkCol });
+      if (ws[ref]) ws[ref].l = { Target: String(row[linkCol]) };
+    });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Requests");
+    const buf: Buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+    return new NextResponse(new Uint8Array(buf), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="requests-${stamp}.xlsx"`,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+
+  const lines = [header, ...data].map((row) => row.map(cell).join(","));
   // BOM ข้างหน้า ไม่งั้น Excel บนวินโดวส์เปิดไฟล์แล้วภาษาไทยเป็นขยะ
-  const body = `﻿${lines.join("\r\n")}\r\n`;
+  const body = `\uFEFF${lines.join("\r\n")}\r\n`;
 
   return new NextResponse(body, {
     headers: {

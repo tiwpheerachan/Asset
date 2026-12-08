@@ -13,7 +13,7 @@ import {
 import { ALL_MENU_KEYS } from "./menu-access";
 import {
   canView, currentStepApprovers, drawdownFor, getActiveFields, getApprovers, getFlowNodes,
-  getRequest, getTemplate, getUser, listActiveUsers, logAudit, nextDocNo, upsertDirectoryUser,
+  getRequest, getTemplate, getUser, listActiveUsers, listAwaitingMe, logAudit, nextDocNo, upsertDirectoryUser,
 } from "./queries";
 import { overBudgetBy } from "./drawdown";
 import { voidApproved } from "./void";
@@ -524,6 +524,67 @@ export async function decideAction(_prev: ActionState, form: FormData): Promise<
     return { ok: `อนุมัติเบื้องต้นครบทุกขั้นแล้ว — ผู้จัดทำเริ่มดำเนินการได้${suffix}` };
   }
   return { ok: `อนุมัติเรียบร้อย${suffix}` };
+}
+
+/** จำนวนสูงสุดต่อการกดหนึ่งครั้ง — กันคำขอเดียววิ่งนานจนหมดเวลา */
+const BULK_MAX = 50;
+
+/**
+ * อนุมัติหลายใบในครั้งเดียว (เหมือน "批量审批" ของ Lark)
+ *
+ * - อนุมัติได้อย่างเดียว ไม่มีไม่อนุมัติแบบหลายใบ เพราะไม่อนุมัติต้องมีเหตุผลเฉพาะแต่ละใบ
+ * - รับเฉพาะใบที่ "รอเราอยู่จริง" (ของตัวเอง/ที่รับมอบหมาย) ตาม listAwaitingMe
+ *   ผู้ดูแลระบบจึงใช้ทางนี้อนุมัติแทนคนอื่นแบบเหมาไม่ได้ ต้องทำทีละใบพร้อมเหตุผลเหมือนเดิม
+ * - แต่ละใบผ่าน applyDecision ตัวเดียวกับปุ่มในหน้าเอกสาร กติกาทุกข้อจึงยังอยู่
+ *   ใบไหนไม่ผ่านจะข้ามไปใบถัดไป แล้วสรุปให้รู้ว่าใบไหนไม่ผ่านเพราะอะไร
+ */
+export async function bulkApproveAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const ids = [...new Set(
+    form.getAll("request_id").map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0),
+  )];
+  const comment = String(form.get("comment") ?? "").trim();
+  if (ids.length === 0) return { error: "ยังไม่ได้เลือกเอกสาร" };
+  if (ids.length > BULK_MAX) return { error: `เลือกได้ครั้งละไม่เกิน ${BULK_MAX} ใบ` };
+
+  const waiting = new Map((await listAwaitingMe(user.id)).map((r) => [r.id, r.doc_no]));
+  const reasons: Record<string, string> = {
+    NOT_FOUND: "ไม่พบคำขอ",
+    NOT_PENDING: "ไม่ได้รออนุมัติแล้ว",
+    NOT_YOUR_TURN: "ยังไม่ถึงคิวของคุณ",
+    NEED_COMMENT: "ต้องระบุเหตุผล",
+    SELF_APPROVAL: "เป็นเอกสารของคุณเอง",
+    NEED_REASON: "ต้องระบุเหตุผล",
+  };
+
+  let done = 0;
+  const failed: string[] = [];
+  for (const id of ids) {
+    const docNo = waiting.get(id);
+    if (!docNo) {
+      failed.push(`#${id}: ${reasons.NOT_YOUR_TURN}`);
+      continue;
+    }
+    try {
+      const r = await applyDecision({ user, requestId: id, decision: "APPROVE", comment });
+      if (r.ok) {
+        done += 1;
+        revalidatePath(`/requests/${id}`);
+      } else {
+        failed.push(`${docNo}: ${reasons[r.reason] ?? r.reason}`);
+      }
+    } catch (e) {
+      failed.push(`${docNo}: ${(e as Error).message}`);
+    }
+  }
+
+  revalidatePath("/");
+  revalidatePath("/requests");
+  if (done > 0) flushInBackground();
+
+  if (done === 0) return { error: `อนุมัติไม่สำเร็จ — ${failed.join(" · ")}` };
+  const tail = failed.length ? ` · ไม่ผ่าน ${failed.length} ใบ (${failed.join(" · ")})` : "";
+  return { ok: `อนุมัติแล้ว ${done} ใบ${tail}` };
 }
 
 /** ส่งกลับให้ผู้จัดทำแก้ — ต่างจากไม่อนุมัติตรงที่เอกสารไม่ถูกปิด แก้แล้วส่งใหม่ได้ */
