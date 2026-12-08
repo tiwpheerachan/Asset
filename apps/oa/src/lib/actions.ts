@@ -21,7 +21,7 @@ import { transferQueue, TRANSFER_ERROR } from "./transfer";
 import { mentionsIn, mentionsToNotify } from "./mention";
 import { translator } from "./i18n";
 import { canBeManager, type OrgEdge } from "./org";
-import { hasPrelim, type FlowStep } from "./flow";
+import { hasPrelim, parseCondJson, type FlowStep } from "./flow";
 import { buildFlow, writeFlow } from "./build-flow";
 import { createRequest, notifyMentions, overDrawMessage } from "./create-request";
 import { advanceFrom, applyDecision, closeStage } from "./approval";
@@ -1805,17 +1805,33 @@ export async function saveNodeAction(_prev: ActionState, form: FormData): Promis
   if (!isCondOp(condOpRaw)) return { error: "เงื่อนไขไม่ถูกต้อง" };
   if (condOpRaw && !cond_field) return { error: "เลือกฟิลด์ที่ใช้เป็นเงื่อนไขด้วย" };
 
+  // เงื่อนไขหลายข้อ (AND/OR) จากตัวสร้างเงื่อนไข — มีแล้วใช้แทนแบบข้อเดียว
+  let cond_json = "";
+  let legacy = { field: condOpRaw ? cond_field : "", op: condOpRaw as string, value: cond_value };
+  if (form.has("cond_json")) {
+    const raw = String(form.get("cond_json") ?? "");
+    const groups = parseCondJson(raw);
+    const rules = groups.flat();
+    const sent = (() => { try { return (JSON.parse(raw) as unknown[][]).flat().length; } catch { return 0; } })();
+    if (rules.length < sent) return { error: "เงื่อนไขบางข้อยังไม่ครบ — เลือกช่องและเงื่อนไขให้ครบทุกข้อ" };
+    if (rules.some((r) => (r.op === "GTE" || r.op === "LT") && !Number.isFinite(Number(r.value)))) {
+      return { error: "เงื่อนไขแบบ ≥ / < ต้องใส่ค่าเป็นตัวเลข" };
+    }
+    cond_json = groups.length > 0 ? JSON.stringify(groups) : "";
+    legacy = { field: "", op: "", value: "" };
+  }
+
   if (id) {
     await db.prepare(
       `UPDATE flow_nodes SET name=?, kind=?, mode=?, stage=?, sort_order=?,
-                             cond_field=?, cond_op=?, cond_value=? WHERE id=?`,
-    ).run(name, kindRaw, modeRaw, stageRaw, sort_order, condOpRaw ? cond_field : "", condOpRaw, cond_value, id);
+                             cond_field=?, cond_op=?, cond_value=?, cond_json=? WHERE id=?`,
+    ).run(name, kindRaw, modeRaw, stageRaw, sort_order, legacy.field, legacy.op, legacy.value, cond_json, id);
   } else {
     await db.prepare(
       `INSERT INTO flow_nodes
-         (template_id, name, kind, mode, stage, sort_order, cond_field, cond_op, cond_value)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-    ).run(template_id, name, kindRaw, modeRaw, stageRaw, sort_order, condOpRaw ? cond_field : "", condOpRaw, cond_value);
+         (template_id, name, kind, mode, stage, sort_order, cond_field, cond_op, cond_value, cond_json)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    ).run(template_id, name, kindRaw, modeRaw, stageRaw, sort_order, legacy.field, legacy.op, legacy.value, cond_json);
   }
 
   revalidatePath(`/admin/forms/${template_id}`);
@@ -1896,6 +1912,23 @@ export async function addManagerMemberAction(form: FormData) {
     await db.prepare(
       "INSERT INTO flow_node_members (node_id, source, job_role, user_id, scope, level) VALUES (?, 'MANAGER', '', NULL, 'ANY', ?)",
     ).run(node_id, level);
+  }
+  revalidatePath(`/admin/forms/${template_id}`);
+}
+
+/** ให้ผู้จัดทำเลือกผู้อนุมัติของขั้นนี้เองตอนยื่น — ขั้นละหนึ่งแถว */
+export async function addPickMemberAction(form: FormData) {
+  await requireAdmin();
+  const node_id = Number(form.get("node_id"));
+  const template_id = Number(form.get("template_id"));
+  if (!node_id) return;
+  const dup = await db
+    .prepare("SELECT 1 FROM flow_node_members WHERE node_id = ? AND source = 'PICK'")
+    .get(node_id);
+  if (!dup) {
+    await db.prepare(
+      "INSERT INTO flow_node_members (node_id, source, job_role, user_id, scope, level) VALUES (?, 'PICK', '', NULL, 'ANY', 1)",
+    ).run(node_id);
   }
   revalidatePath(`/admin/forms/${template_id}`);
 }

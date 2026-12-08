@@ -6,7 +6,7 @@
  *   - ฝั่ง client ตอนแสดงตัวอย่างสายอนุมัติในฟอร์ม
  * ทั้งสองฝั่งจึงเห็นผลลัพธ์ตรงกันเสมอ
  */
-import type { FlowNodeFull, JobRole, NodeKind, NodeMode, Stage, User } from "./types";
+import type { CondOp, FlowNodeFull, JobRole, NodeKind, NodeMode, Stage, User } from "./types";
 import { JOB_ROLE_LABEL } from "./types";
 
 /** ข้อมูลผู้จัดทำเท่าที่การสร้างสายอนุมัติต้องใช้ */
@@ -36,7 +36,34 @@ export type FlowResult = {
   missing: JobRole[];
   /** ชั้นหัวหน้าที่ขั้นอนุมัติต้องการ แต่ผู้จัดทำไม่มีหัวหน้าชั้นนั้น (ยังไม่ได้กำหนดในระบบ) */
   missingManager: number[];
+  /** ขั้นอนุมัติแบบ "ผู้จัดทำเลือกเอง" ที่ยังไม่ได้เลือกใคร */
+  missingPick: { node_id: number; name: string }[];
 };
+
+/* ---------- ผู้จัดทำเลือกผู้อนุมัติเอง (PICK) ---------- */
+
+/** คีย์ใน data ของคำขอที่เก็บผู้อนุมัติที่ผู้จัดทำเลือก: { [node_id]: user_id[] } */
+export const PICK_KEY = "__pick";
+export type Picks = Record<string, number[]>;
+
+export function picksOf(data: Record<string, unknown>): Picks {
+  const raw = data[PICK_KEY];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Picks = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(v)) continue;
+    const ids = v.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (ids.length) out[k] = [...new Set(ids)];
+  }
+  return out;
+}
+
+/** ขั้นที่มีผู้อนุมัติแบบ "ผู้จัดทำเลือกเอง" และใช้กับคำขอใบนี้ — ให้ฟอร์มแสดงช่องเลือก */
+export function pickNodes(nodes: FlowNodeFull[], data: Record<string, unknown>, stage?: Stage): FlowNodeFull[] {
+  return nodes.filter(
+    (n) => nodeApplies(n, data) && (!stage || n.stage === stage) && n.members.some((m) => m.source === "PICK"),
+  );
+}
 
 /* ---------- เงื่อนไขของโหนด ---------- */
 
@@ -46,21 +73,64 @@ const numeric = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** เงื่อนไขหนึ่งข้อ */
+export type CondRule = { field: string; op: Exclude<CondOp, "">; value: string };
+/** กลุ่มเงื่อนไข: ข้อในกลุ่มเดียวกันต้องจริงทุกข้อ (AND) · กลุ่มใดกลุ่มหนึ่งจริงก็พอ (OR) */
+export type CondGroups = CondRule[][];
+
+const OPS: CondRule["op"][] = ["GTE", "LT", "EQ", "NEQ"];
+
+/** แปลง/ตรวจ JSON เงื่อนไข — ข้อที่ไม่ครบถูกทิ้ง กลุ่มว่างถูกทิ้ง */
+export function parseCondJson(raw: string | null | undefined): CondGroups {
+  if (!raw) return [];
+  let v: unknown;
+  try { v = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((g) =>
+      (Array.isArray(g) ? g : [])
+        .map((r) => ({
+          field: String((r as CondRule)?.field ?? "").trim(),
+          op: String((r as CondRule)?.op ?? "") as CondRule["op"],
+          value: String((r as CondRule)?.value ?? "").replace(/,/g, "").trim(),
+        }))
+        .filter((r) => r.field && OPS.includes(r.op)),
+    )
+    .filter((g) => g.length > 0);
+}
+
+/** เงื่อนไขของโหนดในรูปกลุ่ม — รองรับทั้งแบบหลายข้อ (cond_json) และแบบเดิมข้อเดียว */
+export function nodeConditions(node: Pick<FlowNodeFull, "cond_json" | "cond_field" | "cond_op" | "cond_value">): CondGroups {
+  const groups = parseCondJson(node.cond_json);
+  if (groups.length > 0) return groups;
+  if (!node.cond_field || !node.cond_op) return [];
+  return [[{ field: node.cond_field, op: node.cond_op, value: node.cond_value }]];
+}
+
+export function ruleHolds(rule: CondRule, data: Record<string, unknown>): boolean {
+  const left = data[rule.field];
+  // ช่องเลือกหลายค่า: "เท่ากับ" = มีค่านี้อยู่ในที่เลือก
+  if (Array.isArray(left)) {
+    const has = left.map(String).includes(rule.value);
+    if (rule.op === "EQ") return has;
+    if (rule.op === "NEQ") return !has;
+    return false;
+  }
+  if (rule.op === "EQ") return String(left ?? "") === rule.value;
+  if (rule.op === "NEQ") return String(left ?? "") !== rule.value;
+
+  const a = numeric(left);
+  const b = numeric(rule.value);
+  if (a === null || b === null) return false; // เทียบตัวเลขไม่ได้ = ไม่เข้าเงื่อนไข
+  return rule.op === "GTE" ? a >= b : a < b;
+}
+
 /** โหนดนี้ถูกใช้กับคำขอใบนี้ไหม — ดูจากค่าในฟิลด์ที่ตั้งเป็นเงื่อนไข */
 export function nodeApplies(node: FlowNodeFull, data: Record<string, unknown>): boolean {
   if (!node.active) return false;
-  if (!node.cond_field || !node.cond_op) return true;
-
-  const left = data[node.cond_field];
-  const right = node.cond_value;
-
-  if (node.cond_op === "EQ") return String(left ?? "") === right;
-  if (node.cond_op === "NEQ") return String(left ?? "") !== right;
-
-  const a = numeric(left);
-  const b = numeric(right);
-  if (a === null || b === null) return false; // เทียบตัวเลขไม่ได้ = ไม่เข้าเงื่อนไข
-  return node.cond_op === "GTE" ? a >= b : a < b;
+  const groups = nodeConditions(node);
+  if (groups.length === 0) return true;
+  return groups.some((g) => g.every((r) => ruleHolds(r, data)));
 }
 
 /* ---------- หาตัวบุคคลจากสมาชิกของโหนด ---------- */
@@ -146,6 +216,8 @@ export function resolveFlow({
   const steps: FlowStep[] = [];
   const missing: JobRole[] = [];
   const missingManager: number[] = [];
+  const missingPick: { node_id: number; name: string }[] = [];
+  const picks = picksOf(data);
   // อนุญาตให้ผู้จัดทำอนุมัติงานตัวเองได้ (ปิดกฎกันอนุมัติตัวเองทั้งระบบ)
   // approvedBy ยังใช้กันอนุมัติซ้ำข้ามขั้นตามเดิม แค่ไม่ตัดผู้จัดทำออกตั้งแต่ต้น
   const approvedBy = new Set<number>();
@@ -156,6 +228,17 @@ export function resolveFlow({
     const seen = new Set<number>();
 
     for (const m of node.members) {
+      if (m.source === "PICK") {
+        // ผู้จัดทำเลือกเองได้หลายคน — ตัดตัวเองออก (อนุมัติงานตัวเองไม่ได้) และคนที่ปิดบัญชีแล้ว
+        for (const id of picks[String(node.id)] ?? []) {
+          const pu = users.find((x) => x.id === id && x.active);
+          if (!pu || pu.id === requester.id || seen.has(pu.id)) continue;
+          if (node.kind === "APPROVE" && approvedBy.has(pu.id)) continue;
+          seen.add(pu.id);
+          members.push({ user_id: pu.id, name: pu.name, avatar: pu.avatar_url || undefined, job_role: "", title: pu.position || "" });
+        }
+        continue;
+      }
       const { user, missing: miss } = resolveMember(m, users, requester);
       if (miss && !missing.includes(miss)) missing.push(miss);
       if (!user) {
@@ -178,7 +261,13 @@ export function resolveFlow({
       });
     }
 
-    if (members.length === 0) continue; // ไม่เหลือใครในขั้นนี้ — ข้าม
+    if (members.length === 0) {
+      // ขั้นอนุมัติที่ให้ผู้จัดทำเลือกเองแต่ยังไม่ได้เลือก = ต้องเลือกก่อนส่ง (ไม่ข้ามเงียบ ๆ)
+      if (node.kind === "APPROVE" && node.members.some((m) => m.source === "PICK")) {
+        missingPick.push({ node_id: node.id, name: node.name });
+      }
+      continue; // ไม่เหลือใครในขั้นนี้ — ข้าม
+    }
     if (node.kind === "APPROVE") for (const m of members) approvedBy.add(m.user_id);
 
     counter[node.stage] += 1;
@@ -192,7 +281,7 @@ export function resolveFlow({
     });
   }
 
-  return { steps, missing, missingManager };
+  return { steps, missing, missingManager, missingPick };
 }
 
 function defaultNodeName(node: FlowNodeFull, members: FlowMemberResolved[]): string {

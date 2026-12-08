@@ -7,6 +7,7 @@ import {
   reorderNodesAction,
   deleteNodeMemberAction,
   addManagerMemberAction,
+  addPickMemberAction,
   saveNodeAction,
   toggleNodeAction,
   type ActionState,
@@ -16,9 +17,10 @@ import ApproverAvatar from "@/components/ApproverAvatar";
 import DirectoryApproverPicker from "@/components/DirectoryApproverPicker";
 import { useI18n, useT } from "@/components/I18nProvider";
 import { money } from "@/lib/format";
+import { nodeConditions } from "@/lib/flow";
+import ConditionBuilder from "./ConditionBuilder";
 import {
-  COND_OP_LABEL,
-  type CondOp, type Field, type FlowNodeFull, type FormTemplate, type NodeMode, type User,
+  type Field, type FlowNodeFull, type FormTemplate, type NodeMode, type User,
 } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -122,18 +124,21 @@ export default function FlowSection({
                   {n.kind === "APPROVE" && n.members.length > 1 && (
                     <span className="badge tone-neutral">{t(`nodeMode.${n.mode}`)}</span>
                   )}
-                  {n.cond_op && (
+                  {nodeConditions(n).length > 0 && (
                     <span className="badge tone-amber">
-                      {t("builder.node.condBadge", {
-                        // เดิมโชว์ field_key ดิบ ("amount") ซึ่งเป็นชื่อในฐานข้อมูล
-                        // ไม่ใช่ชื่อที่คนตั้งฟอร์มตั้งไว้เอง อ่านแล้วไม่รู้ว่าช่องไหน
-                        field:
-                          fields.find((f) => f.field_key === n.cond_field)?.label || n.cond_field,
-                        op: t(`condOp.${n.cond_op}`),
-                        value:
-                          Number.isFinite(Number(n.cond_value)) && n.cond_value !== ""
-                            ? money(Number(n.cond_value), locale)
-                            : n.cond_value,
+                      {t("cond.badge", {
+                        text: nodeConditions(n)
+                          .map((g) =>
+                            g.map((r) =>
+                              // ชื่อช่องที่คนตั้งฟอร์มตั้งเอง ไม่ใช่ field_key ดิบ
+                              `${fields.find((f) => f.field_key === r.field)?.label || r.field} ${t(`condOp.${r.op}`)} ${
+                                (r.op === "GTE" || r.op === "LT") && Number.isFinite(Number(r.value)) && r.value !== ""
+                                  ? money(Number(r.value), locale)
+                                  : r.value
+                              }`,
+                            ).join(` ${t("cond.and")} `),
+                          )
+                          .join(` ${t("cond.or")} `),
                       })}
                     </span>
                   )}
@@ -222,7 +227,6 @@ function NodeForm({
   state: ActionState;
 }) {
   const t = useT();
-  const [condOp, setCondOp] = useState<CondOp>(node?.cond_op ?? "");
   // คำอธิบายเปลี่ยนตามตัวเลือกที่เลือกอยู่ — สามแบบนี้ต่างกันแค่ "ขั้นนี้จบเมื่อไหร่"
   // ซึ่งเป็นเรื่องที่ชื่อสั้น ๆ สามคำบอกไม่ได้
   const [mode, setMode] = useState<NodeMode>(node?.mode ?? "SEQUENTIAL");
@@ -247,7 +251,7 @@ function NodeForm({
       {/* สามช่องนี้ตอบคำถามเดียวกันว่า "ขั้นนี้ทำงานยังไง" — ชนิด · ถ้ามีหลายคน ·
           ใช้เมื่อไร · แยกเงื่อนไขไปอยู่ในกล่องเทาต่างหากทำให้อ่านเหมือนคนละเรื่อง
           และดันช่องที่เหลือให้ห่างจากกันโดยไม่จำเป็น */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={`node-${node?.id ?? "new"}-kind`} className="label">{t("builder.node.kind")}</label>
           <select id={`node-${node?.id ?? "new"}-kind`} name="kind" className="input"
@@ -266,45 +270,10 @@ function NodeForm({
           </select>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">{t(`nodeMode.hint.${mode}`)}</p>
         </div>
-        <div>
-          <label htmlFor={`node-${node?.id ?? "new"}-cond`} className="label">{t("builder.node.cond")}</label>
-          <select id={`node-${node?.id ?? "new"}-cond`} name="cond_op" className="input" value={condOp}
-                  onChange={(e) => setCondOp(e.target.value as CondOp)}>
-            {(Object.keys(COND_OP_LABEL) as CondOp[]).map((o) => (
-              <option key={o} value={o}>{t(`condOp.${o}`)}</option>
-            ))}
-          </select>
-          <p className="mt-1.5 text-xs text-muted">{t("builder.node.condHint")}</p>
-        </div>
         <input type="hidden" name="stage" value={node?.stage ?? "FINAL"} />
       </div>
 
-      {/* ช่องเทียบค่าโผล่ต่อเมื่อเลือกเงื่อนไขแล้ว — ตอน "ใช้เสมอ" มันไม่มีความหมาย
-          และกินที่ของแถวหลักไปเปล่า ๆ */}
-      {condOp !== "" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor={`node-${node?.id ?? "new"}-cf`} className="label">{t("builder.node.condField")}</label>
-            <select id={`node-${node?.id ?? "new"}-cf`} name="cond_field" className="input"
-                    defaultValue={node?.cond_field ?? ""}>
-              <option value="">{t("builder.node.condField")}</option>
-              {fields.map((f) => (
-                <option key={f.id} value={f.field_key}>{f.label || f.field_key}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor={`node-${node?.id ?? "new"}-cv`} className="label">{t("builder.node.condValue")}</label>
-            <input id={`node-${node?.id ?? "new"}-cv`} name="cond_value" className="input"
-                   defaultValue={node?.cond_value ?? ""} placeholder={t("builder.node.condValue")} />
-          </div>
-        </div>
-      ) : (
-        <>
-          <input type="hidden" name="cond_field" value="" />
-          <input type="hidden" name="cond_value" value="" />
-        </>
-      )}
+      <ConditionBuilder fields={fields} initial={node ? nodeConditions(node) : []} />
 
     </form>
       {node && <MemberEditor template={template} node={node} users={users} compact={false} />}
@@ -387,6 +356,15 @@ function MemberEditor({
         </select>
         <button className="btn btn-soft h-10 px-3 text-sm">{t("builder.member.addManager")}</button>
       </form>
+
+      {/* ผู้จัดทำเลือกผู้อนุมัติเองตอนยื่น (ขั้นละหนึ่งแถวพอ — เลือกได้หลายคน) */}
+      {!node.members.some((m) => m.source === "PICK") && (
+        <form action={addPickMemberAction} className="mt-2">
+          <input type="hidden" name="node_id" value={node.id} />
+          <input type="hidden" name="template_id" value={template.id} />
+          <button className="btn btn-soft h-10 px-3 text-sm">{t("builder.member.addPick")}</button>
+        </form>
+      )}
     </div>
   );
 }

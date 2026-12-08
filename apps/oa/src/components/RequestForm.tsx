@@ -11,7 +11,8 @@ import { FormMessage, SubmitButton } from "@/components/ui";
 import { useT } from "@/components/I18nProvider";
 import FieldInput, { type CellFile } from "@/components/FieldInput";
 import FlowPreview from "@/components/FlowPreview";
-import { hasPrelim, resolveFlow } from "@/lib/flow";
+import { hasPrelim, PICK_KEY, pickNodes, picksOf, resolveFlow } from "@/lib/flow";
+import PickApprovers from "@/components/PickApprovers";
 import { blocksSubmit, checkLeadTime, needsUrgentReason } from "@/lib/leadtime";
 import { todayLocal } from "@/lib/format";
 import { isValueField, parseJson, totalOf, type FormValues } from "@/lib/form";
@@ -67,6 +68,7 @@ export default function RequestForm({
         out[f.field_key] = todayLocal();
       } else out[f.field_key] = "";
     }
+    if (saved[PICK_KEY]) out[PICK_KEY] = saved[PICK_KEY];
     return out;
   });
 
@@ -310,8 +312,15 @@ export default function RequestForm({
         {/* เลื่อนไปพร้อมหน้า ไม่เกาะตามจอ — กล่องสายอนุมัติสูงกว่าจอเมื่อมีหลายขั้น
             การตรึงไว้จึงทำให้ส่วนล่างของมันไม่มีทางเลื่อนขึ้นมาให้เห็นได้เลย
             และภาพที่ไหลตามตลอดเวลาก็ดึงสายตาออกจากช่องที่กำลังกรอกอยู่ */}
-        <div className="min-w-0">
-          <FlowPreview avatars={avatars} steps={preview.steps} missing={preview.missing} missingManager={preview.missingManager} prelim={prelim} />
+        <div className="min-w-0 space-y-4">
+          <PickApprovers
+            nodes={pickNodes(nodes, values, prelim ? "PRELIM" : "FINAL")}
+            users={users}
+            requesterId={requester.id}
+            picks={picksOf(values)}
+            onChange={(next) => setValues((s) => ({ ...s, [PICK_KEY]: next }))}
+          />
+          <FlowPreview avatars={avatars} steps={preview.steps} missing={preview.missing} missingManager={preview.missingManager} missingPick={preview.missingPick} prelim={prelim} />
         </div>
       </div>
     </form>

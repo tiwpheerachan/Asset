@@ -5,6 +5,7 @@
 import type { Field, FieldColumn } from "./types";
 import { isFieldVisible } from "./visibility";
 import { todayLocal } from "./format";
+import { PICK_KEY } from "./flow";
 
 export type FormValues = Record<string, unknown>;
 export type TableRow = Record<string, unknown>;
@@ -198,6 +199,17 @@ export function parseForm(
     if (!field.active || !isValueField(field)) continue;
     values[field.field_key] = coerceField(field, form);
   }
+
+  // ผู้อนุมัติที่ผู้จัดทำเลือกเอง (ช่อง pick_<node_id>) — ตรวจว่าครบไหมตอนสร้างสายอนุมัติ
+  const picks: Record<string, number[]> = {};
+  for (const [k, v] of form.entries()) {
+    const m = /^pick_(\d+)$/.exec(k);
+    const id = Number(v);
+    if (!m || !Number.isInteger(id) || id <= 0) continue;
+    const list = (picks[m[1]] ??= []);
+    if (!list.includes(id)) list.push(id);
+  }
+  if (Object.keys(picks).length > 0) values[PICK_KEY] = picks;
 
   // ยอดรวมคิดใหม่ที่ฝั่งเซิร์ฟเวอร์เสมอ ไม่รับค่าที่ส่งมากับฟอร์ม — ยอดนี้ใช้ตัดสิน
   // สายอนุมัติได้ (ผูกเป็นช่องวงเงินได้) ถ้าเชื่อค่าจากหน้าเว็บ ก็แก้ให้ต่ำกว่าเพดาน
