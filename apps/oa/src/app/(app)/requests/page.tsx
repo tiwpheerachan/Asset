@@ -170,12 +170,20 @@ export default async function RequestListPage({
         {/* จำนวนรายการเอาออก — ตารางข้างล่างบอกอยู่แล้วว่ามีกี่แถว และเลขหน้าบอกซ้ำอีกที
             เมื่อผลลัพธ์ยาวเกินหนึ่งหน้า */}
         <a
-          className="btn btn-ghost ml-auto h-11 w-11 shrink-0 rounded-full px-0"
+          className="btn btn-ghost ml-auto h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs font-semibold"
+          href={`${exportUrl}&format=xlsx`}
+          title={t("list.exportXlsx")}
+          aria-label={t("list.exportXlsx")}
+        >
+          <IconDownload className="h-[18px] w-[18px]" /> Excel
+        </a>
+        <a
+          className="btn btn-ghost h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs font-semibold"
           href={exportUrl}
           title={t("list.exportCsv")}
           aria-label={t("list.exportCsv")}
         >
-          <IconDownload className="h-[18px] w-[18px]" />
+          <IconDownload className="h-[18px] w-[18px]" /> CSV
         </a>
       </form>
 

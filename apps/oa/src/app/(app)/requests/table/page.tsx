@@ -110,9 +110,21 @@ export default async function RequestGridPage({
             <IconSearch className="h-[18px] w-[18px]" />
           </button>
 
-          <a className="btn btn-ghost ml-auto h-11 w-11 shrink-0 rounded-full px-0"
-             href={exportUrl} title={t("list.exportCsv")} aria-label={t("list.exportCsv")}>
-            <IconDownload className="h-[18px] w-[18px]" />
+          <a
+            className="btn btn-ghost ml-auto h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs font-semibold"
+            href={`${exportUrl}&format=xlsx`}
+            title={t("list.exportXlsx")}
+            aria-label={t("list.exportXlsx")}
+          >
+            <IconDownload className="h-[18px] w-[18px]" /> Excel
+          </a>
+          <a
+            className="btn btn-ghost h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs font-semibold"
+            href={exportUrl}
+            title={t("list.exportCsv")}
+            aria-label={t("list.exportCsv")}
+          >
+            <IconDownload className="h-[18px] w-[18px]" /> CSV
           </a>
         </form>
 
