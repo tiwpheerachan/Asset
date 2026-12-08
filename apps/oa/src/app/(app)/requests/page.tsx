@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { listRequests, listTemplates, subordinatesOf } from "@/lib/queries";
+import { listAwaitingMe, listRequests, listTemplates, subordinatesOf } from "@/lib/queries";
+import BulkApprove from "@/components/BulkApprove";
+import { money } from "@/lib/format";
 import RequestTable from "@/components/RequestTable";
 import { PageShell, PageTitle } from "@/components/layout-bits";
 import { IconDownload, IconSearch } from "@/components/icons";
-import { getT } from "@/lib/i18n/server";
+import { getLocale, getT } from "@/lib/i18n/server";
 import { STATUS_LABEL } from "@/lib/types";
 import type { RequestStatus } from "@/lib/types";
 
@@ -50,6 +52,23 @@ export default async function RequestListPage({
     offset: (page - 1) * PER_PAGE,
   };
   const { rows: requests, total } = await listRequests(user, filter);
+  // อนุมัติหลายใบ: เฉพาะแท็บ "รอฉันอนุมัติ" และเฉพาะใบที่ถึงคิวเราจริง (ของตัวเอง/ที่รับมอบหมาย)
+  const locale = await getLocale();
+  const bulkItems =
+    tab === "awaiting" && requests.length > 1
+      ? await (async () => {
+          const mine = new Set((await listAwaitingMe(user.id)).map((r) => r.id));
+          return requests
+            .filter((r) => mine.has(r.id) && r.status === "PENDING" && r.requester_id !== user.id)
+            .map((r) => ({
+              id: r.id,
+              doc_no: r.doc_no,
+              title: r.title || t("table.noSubject"),
+              requester_name: r.requester_name,
+              amount: r.amount === null ? "" : money(r.amount, locale),
+            }));
+        })()
+      : [];
   const templates = await listTemplates();
   // ตัวกรองพวกนี้ทำงานอยู่ในหลังบ้านมาตลอด แต่ไม่เคยมีปุ่มให้กด —
   // ค่าถูกอ่านจาก query string แล้วส่งต่อเป็น hidden input เท่านั้น
@@ -182,6 +201,8 @@ export default async function RequestListPage({
       {tab === "team" && user.department && (
         <p className="-mt-3 text-sm text-muted">{t("list.teamHint", { dept: user.department })}</p>
       )}
+
+      {bulkItems.length > 1 && <BulkApprove items={bulkItems} />}
 
       <RequestTable requests={requests} />
 

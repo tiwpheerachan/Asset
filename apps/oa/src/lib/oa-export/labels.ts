@@ -1,4 +1,4 @@
-import type { Locale } from "@/lib/i18n/locales";
+import type { Locale } from "../i18n/locales";
 
 /**
  * ชั้นแปลภาษาสำหรับ "ข้อมูลที่มาจากต้นทาง OA/Feishu" (สถานะ + ชื่อช่อง + ชื่อฟอร์ม)

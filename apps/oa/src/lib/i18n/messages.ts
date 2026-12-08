@@ -728,6 +728,17 @@ export const MESSAGES = {
   "queue.waitedDays": { th: "ค้าง {n} วัน", en: "{n}d waiting", zh: "已等 {n} 天" },
   "queue.today": { th: "วันนี้", en: "today", zh: "今天" },
   "queue.more": { th: "ดูอีก {n} รายการ", en: "See {n} more", zh: "再看 {n} 项" },
+  "bulk.open": { th: "อนุมัติหลายใบ", en: "Approve several", zh: "批量通过" },
+  "bulk.hint": {
+    th: "เลือกใบที่ต้องการอนุมัติ — ไม่อนุมัติต้องทำทีละใบเพราะต้องมีเหตุผลเฉพาะแต่ละใบ",
+    en: "Pick the requests to approve — rejecting is one at a time because each needs its own reason.",
+    zh: "选择要通过的申请 — 拒绝需逐张处理，因为每张都要填写原因。",
+  },
+  "bulk.selectAll": { th: "เลือกทั้งหมด", en: "Select all", zh: "全选" },
+  "bulk.selected": { th: "เลือกแล้ว {n} ใบ", en: "{n} selected", zh: "已选 {n} 张" },
+  "bulk.comment": { th: "ความเห็น (ใส่หรือไม่ก็ได้ — ใช้กับทุกใบที่เลือก)", en: "Comment (optional — applied to every selected request)", zh: "意见（可选 — 适用于所有已选申请）" },
+  "bulk.confirm": { th: "อนุมัติ {n} ใบ", en: "Approve {n}", zh: "通过 {n} 张" },
+  "bulk.close": { th: "ปิด", en: "Close", zh: "关闭" },
   "quick.confirmApprove": {
     th: "ยืนยันอนุมัติ “{title}” — ใส่ความเห็นหรือไม่ก็ได้",
     en: "Confirm approval of “{title}” — a comment is optional.",
