@@ -1821,6 +1821,24 @@ export async function saveNodeMemberAction(
   return { ok: "เพิ่มผู้รับผิดชอบแล้ว" };
 }
 
+/** เพิ่ม "หัวหน้าของผู้จัดทำชั้นที่ N" เป็นผู้รับผิดชอบของขั้น — ชั้นเดิมซ้ำในขั้นเดียวกันไม่เพิ่ม */
+export async function addManagerMemberAction(form: FormData) {
+  await requireAdmin();
+  const node_id = Number(form.get("node_id"));
+  const template_id = Number(form.get("template_id"));
+  const level = Math.min(5, Math.max(1, Math.trunc(Number(form.get("level")) || 1)));
+  if (!node_id) return;
+  const dup = await db
+    .prepare("SELECT 1 FROM flow_node_members WHERE node_id = ? AND source = 'MANAGER' AND level = ?")
+    .get(node_id, level);
+  if (!dup) {
+    await db.prepare(
+      "INSERT INTO flow_node_members (node_id, source, job_role, user_id, scope, level) VALUES (?, 'MANAGER', '', NULL, 'ANY', ?)",
+    ).run(node_id, level);
+  }
+  revalidatePath(`/admin/forms/${template_id}`);
+}
+
 export async function deleteNodeMemberAction(form: FormData) {
   await requireAdmin();
   await db.prepare("DELETE FROM flow_node_members WHERE id=?").run(Number(form.get("id")));

@@ -1532,6 +1532,16 @@ export const MESSAGES = {
     zh: "优先选择与申请人同部门的人",
   },
   "builder.member.add": { th: "เพิ่มผู้รับผิดชอบ", en: "Add person", zh: "添加负责人" },
+  "builder.member.manager1": { th: "หัวหน้าโดยตรงของผู้จัดทำ", en: "Requester's direct manager", zh: "申请人的直属上级" },
+  "builder.member.managerN": { th: "หัวหน้าชั้นที่ {n} ของผู้จัดทำ", en: "Requester's level-{n} manager", zh: "申请人的第 {n} 级上级" },
+  "builder.member.managerLevel": { th: "ชั้นของหัวหน้า", en: "Manager level", zh: "上级层级" },
+  "builder.member.addManager": { th: "เพิ่มหัวหน้าตามสายบังคับบัญชา", en: "Add manager from org chart", zh: "添加汇报线上级" },
+  "builder.member.pick": { th: "ผู้จัดทำเลือกเอง", en: "Chosen by requester", zh: "申请人自选" },
+  "flow.preview.missingManager": {
+    th: "ฟอร์มนี้ต้องให้หัวหน้าของคุณอนุมัติ แต่ยังไม่ได้กำหนดหัวหน้าของคุณในระบบ — ติดต่อผู้ดูแลระบบ",
+    en: "This form needs your manager's approval, but no manager is set for you — contact an admin.",
+    zh: "此表单需要您的上级审批，但系统中尚未设置您的上级 — 请联系管理员。",
+  },
   "builder.member.sameDept": { th: "แผนกเดียวกับผู้จัดทำ", en: "Requester's department", zh: "与申请人同部门" },
 
   /* ---------- ตั้งผู้อนุมัติด้วยชื่อ Lark (ดึงจาก Central Login) ---------- */

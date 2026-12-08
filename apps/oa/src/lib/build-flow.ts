@@ -21,13 +21,17 @@ export async function buildFlow(
   requester: User,
 ): Promise<string | null> {
   const nodes = getFlowNodes(templateId);
-  const { steps, missing } = resolveFlow({
+  const { steps, missing, missingManager } = resolveFlow({
     nodes: await nodes, users: await listActiveUsers(), data, requester, stage,
   });
 
   if (missing.length > 0) {
     const names = missing.map((r) => JOB_ROLE_LABEL[r as JobRole]).join(", ");
     return `ยังไม่มีผู้ใช้งานที่ถือตำแหน่ง: ${names} — ให้ผู้ดูแลระบบกำหนดตำแหน่งงานให้ผู้ใช้ก่อน`;
+  }
+  if (missingManager.length > 0) {
+    const lv = missingManager.map((n) => (n === 1 ? "หัวหน้าโดยตรง" : `หัวหน้าชั้นที่ ${n}`)).join(", ");
+    return `ฟอร์มนี้ต้องให้${lv}อนุมัติ แต่ยังไม่ได้กำหนดหัวหน้าของคุณในระบบ — ให้ผู้ดูแลระบบตั้ง "หัวหน้า" ที่เมนูผู้ใช้ก่อน`;
   }
   if (!steps.some((s) => s.kind === "APPROVE")) {
     return `แม่แบบนี้ยังไม่มีขั้นอนุมัติที่ใช้ได้ในระดับ${STAGE_LABEL[stage]} — ให้ผู้ดูแลระบบตั้งค่าที่เมนูแม่แบบฟอร์ม`;
