@@ -657,3 +657,7 @@ ALTER TABLE flow_node_members ADD COLUMN IF NOT EXISTS level INTEGER NOT NULL DE
 ALTER TABLE flow_node_members DROP CONSTRAINT IF EXISTS flow_node_members_source_check;
 ALTER TABLE flow_node_members ADD CONSTRAINT flow_node_members_source_check
   CHECK (source IN ('JOB_ROLE','USER','MANAGER','PICK'));
+
+-- เงื่อนไขหลายข้อของขั้นอนุมัติ: JSON [[rule, …], …] = (ข้อในกลุ่ม AND กัน) แล้วกลุ่ม OR กัน
+-- '' = ใช้เงื่อนไขแบบเดิมข้อเดียว (cond_field/cond_op/cond_value)
+ALTER TABLE flow_nodes ADD COLUMN IF NOT EXISTS cond_json TEXT NOT NULL DEFAULT '';

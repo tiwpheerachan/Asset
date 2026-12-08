@@ -325,6 +325,8 @@ export type FlowNode = {
   cond_field: string;
   cond_op: CondOp;
   cond_value: string;
+  /** เงื่อนไขหลายข้อ (ดู CondGroups ใน flow.ts) — '' = ใช้ cond_field/op/value ข้อเดียว */
+  cond_json?: string;
   active: number;
 };
 

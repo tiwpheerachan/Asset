@@ -6,7 +6,7 @@
  *   - ฝั่ง client ตอนแสดงตัวอย่างสายอนุมัติในฟอร์ม
  * ทั้งสองฝั่งจึงเห็นผลลัพธ์ตรงกันเสมอ
  */
-import type { FlowNodeFull, JobRole, NodeKind, NodeMode, Stage, User } from "./types";
+import type { CondOp, FlowNodeFull, JobRole, NodeKind, NodeMode, Stage, User } from "./types";
 import { JOB_ROLE_LABEL } from "./types";
 
 /** ข้อมูลผู้จัดทำเท่าที่การสร้างสายอนุมัติต้องใช้ */
@@ -73,21 +73,64 @@ const numeric = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** เงื่อนไขหนึ่งข้อ */
+export type CondRule = { field: string; op: Exclude<CondOp, "">; value: string };
+/** กลุ่มเงื่อนไข: ข้อในกลุ่มเดียวกันต้องจริงทุกข้อ (AND) · กลุ่มใดกลุ่มหนึ่งจริงก็พอ (OR) */
+export type CondGroups = CondRule[][];
+
+const OPS: CondRule["op"][] = ["GTE", "LT", "EQ", "NEQ"];
+
+/** แปลง/ตรวจ JSON เงื่อนไข — ข้อที่ไม่ครบถูกทิ้ง กลุ่มว่างถูกทิ้ง */
+export function parseCondJson(raw: string | null | undefined): CondGroups {
+  if (!raw) return [];
+  let v: unknown;
+  try { v = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((g) =>
+      (Array.isArray(g) ? g : [])
+        .map((r) => ({
+          field: String((r as CondRule)?.field ?? "").trim(),
+          op: String((r as CondRule)?.op ?? "") as CondRule["op"],
+          value: String((r as CondRule)?.value ?? "").replace(/,/g, "").trim(),
+        }))
+        .filter((r) => r.field && OPS.includes(r.op)),
+    )
+    .filter((g) => g.length > 0);
+}
+
+/** เงื่อนไขของโหนดในรูปกลุ่ม — รองรับทั้งแบบหลายข้อ (cond_json) และแบบเดิมข้อเดียว */
+export function nodeConditions(node: Pick<FlowNodeFull, "cond_json" | "cond_field" | "cond_op" | "cond_value">): CondGroups {
+  const groups = parseCondJson(node.cond_json);
+  if (groups.length > 0) return groups;
+  if (!node.cond_field || !node.cond_op) return [];
+  return [[{ field: node.cond_field, op: node.cond_op, value: node.cond_value }]];
+}
+
+export function ruleHolds(rule: CondRule, data: Record<string, unknown>): boolean {
+  const left = data[rule.field];
+  // ช่องเลือกหลายค่า: "เท่ากับ" = มีค่านี้อยู่ในที่เลือก
+  if (Array.isArray(left)) {
+    const has = left.map(String).includes(rule.value);
+    if (rule.op === "EQ") return has;
+    if (rule.op === "NEQ") return !has;
+    return false;
+  }
+  if (rule.op === "EQ") return String(left ?? "") === rule.value;
+  if (rule.op === "NEQ") return String(left ?? "") !== rule.value;
+
+  const a = numeric(left);
+  const b = numeric(rule.value);
+  if (a === null || b === null) return false; // เทียบตัวเลขไม่ได้ = ไม่เข้าเงื่อนไข
+  return rule.op === "GTE" ? a >= b : a < b;
+}
+
 /** โหนดนี้ถูกใช้กับคำขอใบนี้ไหม — ดูจากค่าในฟิลด์ที่ตั้งเป็นเงื่อนไข */
 export function nodeApplies(node: FlowNodeFull, data: Record<string, unknown>): boolean {
   if (!node.active) return false;
-  if (!node.cond_field || !node.cond_op) return true;
-
-  const left = data[node.cond_field];
-  const right = node.cond_value;
-
-  if (node.cond_op === "EQ") return String(left ?? "") === right;
-  if (node.cond_op === "NEQ") return String(left ?? "") !== right;
-
-  const a = numeric(left);
-  const b = numeric(right);
-  if (a === null || b === null) return false; // เทียบตัวเลขไม่ได้ = ไม่เข้าเงื่อนไข
-  return node.cond_op === "GTE" ? a >= b : a < b;
+  const groups = nodeConditions(node);
+  if (groups.length === 0) return true;
+  return groups.some((g) => g.every((r) => ruleHolds(r, data)));
 }
 
 /* ---------- หาตัวบุคคลจากสมาชิกของโหนด ---------- */
