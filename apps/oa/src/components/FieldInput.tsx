@@ -1,5 +1,6 @@
 "use client";
 
+import { ATTACH_ACCEPT, IMAGE_ACCEPT } from "@/lib/attach-rules";
 import { useState } from "react";
 import {
   ROW_ID,
@@ -188,7 +189,7 @@ export default function FieldInput({
           name={name}
           type="file"
           multiple
-          accept={field.type === "IMAGE" ? "image/*" : undefined}
+          accept={field.type === "IMAGE" ? IMAGE_ACCEPT : ATTACH_ACCEPT}
           className="block w-full text-sm file:mr-3 file:rounded-xl file:border-0 file:bg-surface-2
                      file:px-3 file:py-1.5 file:text-sm file:text-text-soft"
         />
@@ -626,7 +627,7 @@ function FileCell({ name, existing }: { name: string; existing: CellFile[] }) {
         <IconPaperclip className="h-3.5 w-3.5" />
         {has ? t("form.attachMore") : t("form.attach")}
         <input
-          type="file" multiple name={name} className="sr-only"
+          type="file" multiple name={name} className="sr-only" accept={ATTACH_ACCEPT}
           onChange={(e) => setPicked([...(e.target.files ?? [])].map((f) => f.name))}
         />
       </label>

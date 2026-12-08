@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, USER_SELECT } from "./db";
 import { putFile, deleteFile } from "./storage";
+import { uploadError } from "./attach-rules";
 import {
   createSession, destroySession, hashPassword, requireAdmin, requireMenuAccess, requireSuperAdmin, requireUser, verifyPassword,
 } from "./auth";
@@ -149,6 +150,42 @@ async function storeFile(
   return null;
 }
 
+/** จำนวนไฟล์ที่แนบอยู่แล้วในคำขอ (นับทุกทาง) */
+async function attachmentCount(requestId: number): Promise<number> {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE request_id = ?").get<{ n: number | string }>(requestId);
+  return Number(r?.n ?? 0);
+}
+
+/**
+ * ไฟล์ทั้งหมดที่ฟอร์มคำขอส่งมา (ช่อง FILE/IMAGE + เซลล์ไฟล์ในตาราง) พร้อมบอกว่าช่องนั้นรับเฉพาะรูปไหม
+ * ใช้ตรวจกติกาไฟล์แนบ "ก่อน" สร้าง/แก้คำขอ — ไม่ให้ได้คำขอที่ไฟล์ครึ่ง ๆ กลาง ๆ
+ */
+function formUploads(fields: Field[], form: FormData): { file: File; imageOnly: boolean }[] {
+  const out: { file: File; imageOnly: boolean }[] = [];
+  for (const field of fields) {
+    if (field.type !== "FILE" && field.type !== "IMAGE") continue;
+    for (const f of form.getAll(inputName(field.field_key))) {
+      if (f instanceof File && f.size > 0) out.push({ file: f, imageOnly: field.type === "IMAGE" });
+    }
+  }
+  for (const [name, value] of form.entries()) {
+    if (name.startsWith("tf~") && value instanceof File && value.size > 0) out.push({ file: value, imageOnly: false });
+  }
+  return out;
+}
+
+/** ตรวจไฟล์จากฟอร์มคำขอ: ชนิด/ขนาด/จำนวนรวม — requestId = null คือคำขอใหม่ */
+async function checkFormUploads(requestId: number | null, fields: Field[], form: FormData): Promise<string | null> {
+  const ups = formUploads(fields, form);
+  if (ups.length === 0) return null;
+  const existing = requestId ? await attachmentCount(requestId) : 0;
+  for (const u of ups) {
+    const e = uploadError([u.file], 0, { imageOnly: u.imageOnly });
+    if (e) return e;
+  }
+  return uploadError(ups.map((u) => u.file), existing);
+}
+
 async function saveFiles(
   requestId: number,
   fields: Field[],
@@ -203,6 +240,9 @@ export async function createRequestAction(
   const template = await getTemplate(templateId);
   if (!template || !template.active) return { error: "ไม่พบแม่แบบฟอร์ม" };
 
+  const uploadErr = await checkFormUploads(null, await getActiveFields(templateId), form);
+  if (uploadErr) return { error: uploadErr };
+
   // ตรรกะการสร้างอยู่ที่ createRequest() ที่เดียว — API ของระบบภายนอกเรียกตัวเดียวกัน
   // เอกสารที่เข้ามาทางไหนจึงผ่านกติกาชุดเดียวกันเสมอ
   const r = (await createRequest({
@@ -239,6 +279,8 @@ export async function updateRequestAction(
   }
 
   const fields = await getActiveFields(req.template_id);
+  const uploadErr = await checkFormUploads(id, fields, form);
+  if (uploadErr) return { error: uploadErr };
   const submit = form.get("intent") === "submit";
   const parsed = parseForm(fields, form, { requireFilled: submit });
   if (parsed.error) return { error: parsed.error, fieldErrors: parsed.errors };
@@ -487,8 +529,9 @@ export async function decideAction(_prev: ActionState, form: FormData): Promise<
   const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   // ตรวจขนาดไฟล์ก่อนตัดสินใจ — ถ้าไฟล์ใหญ่เกินแล้วค่อยรู้ทีหลัง เอกสารจะถูกอนุมัติไป
   // แล้วโดยไม่มีหลักฐานที่ตั้งใจแนบ ซึ่งย้อนกลับไม่ได้
-  for (const file of files) {
-    if (file.size > MAX_UPLOAD) return { error: `${file.name} ใหญ่เกิน 10 MB` };
+  if (files.length > 0) {
+    const err = uploadError(files, await attachmentCount(id));
+    if (err) return { error: err };
   }
 
   // ผู้ดูแลระบบเลือกอนุมัติแทนผู้อนุมัติรายใดในขั้นปัจจุบัน (ไม่ส่ง = คนแรกที่ค้าง)
@@ -826,6 +869,11 @@ export async function commentAction(_prev: ActionState, form: FormData): Promise
   const req = await getRequest(id);
   if (!req) return { error: "ไม่พบคำขอ" };
   if (!(await canView(req, user))) return { error: "ไม่มีสิทธิ์" };
+  // ตรวจไฟล์ก่อนบันทึกความคิดเห็น — ไม่งั้นต้องลบความคิดเห็นทิ้งทีหลัง
+  if (files.length > 0) {
+    const err = uploadError(files, await attachmentCount(id));
+    if (err) return { error: err };
+  }
 
   const row = await db
     .prepare("INSERT INTO request_comments (request_id, user_id, body) VALUES (?,?,?) RETURNING id")
@@ -871,9 +919,8 @@ async function saveAttachments({
   files: File[];
   commentId?: number | null;
 }): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
-  for (const file of files) {
-    if (file.size > MAX_UPLOAD) return { ok: false, error: `${file.name} ใหญ่เกิน 10 MB` };
-  }
+  const err = uploadError(files, await attachmentCount(requestId));
+  if (err) return { ok: false, error: err };
 
   for (const file of files) {
     const stored = `${requestId}-${crypto.randomBytes(8).toString("hex")}${path.extname(file.name)}`;

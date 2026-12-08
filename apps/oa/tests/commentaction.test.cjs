@@ -104,7 +104,7 @@ describe("ส่งความคิดเห็นพร้อมไฟล์"
 
   test("ไฟล์ใหญ่เกินโควตา ต้องไม่ทิ้งความคิดเห็นค้างไว้", async () => {
     const before = (await getComments(req)).length;
-    const big = new File([Buffer.alloc(11 * 1024 * 1024)], "ใหญ่เกิน.bin", {
+    const big = new File([Buffer.alloc(11 * 1024 * 1024)], "ใหญ่เกิน.pdf", {
       type: "application/octet-stream",
     });
     const res = await send({ body: "ไฟล์ใหญ่", files: [big] });

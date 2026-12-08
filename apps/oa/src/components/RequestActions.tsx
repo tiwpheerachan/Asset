@@ -1,5 +1,6 @@
 "use client";
 
+import { ATTACH_ACCEPT } from "@/lib/attach-rules";
 import { useActionState, useState } from "react";
 import {
   addApproverAction,
@@ -195,6 +196,7 @@ export function DecidePanel({
               type="file"
               name="files"
               multiple
+              accept={ATTACH_ACCEPT}
               form={`approve-${requestId}`}
               className="sr-only"
               onChange={(e) => setDecideFiles([...(e.target.files ?? [])].map((f) => f.name))}
@@ -495,7 +497,7 @@ export function CommentBox({
           <label className="btn-ghost h-9 min-h-0 cursor-pointer gap-1.5 px-3 text-[13px]">
             <IconPaperclip className="h-4 w-4" />
             {t("detail.pickFiles")}
-            <input type="file" name="files" multiple className="sr-only"
+            <input type="file" name="files" multiple accept={ATTACH_ACCEPT} className="sr-only"
                    onChange={(e) =>
                      setPicked([...(e.target.files ?? [])].map((f) => ({ name: f.name, size: f.size })))
                    } />
@@ -524,7 +526,7 @@ export function UploadForm({ requestId }: { requestId: number }) {
         <label className="btn-ghost h-10 min-h-0 cursor-pointer gap-1.5 px-4 text-[13px]">
           <IconPaperclip className="h-4 w-4" />
           {t("detail.pickFiles")}
-          <input type="file" name="files" multiple className="sr-only"
+          <input type="file" name="files" multiple accept={ATTACH_ACCEPT} className="sr-only"
                  onChange={(e) => setPicked([...(e.target.files ?? [])].map((f) => f.name))} />
         </label>
         {picked.length > 0 && (
