@@ -1,5 +1,5 @@
 import "server-only";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 
 /**
  * ส่งอีเมลแจ้งเตือน
@@ -43,10 +43,10 @@ export function mailReady(cfg = mailConfig()): boolean {
   return Boolean(cfg.host && cfg.from);
 }
 
-let cached: nodemailer.Transporter | null = null;
+let cached: Transporter | null = null;
 let cachedKey = "";
 
-function transporter(cfg: MailConfig): nodemailer.Transporter {
+function transporter(cfg: MailConfig): Transporter {
   // ใช้ตัวเดิมซ้ำเพื่อไม่ต้องเปิดการเชื่อมต่อใหม่ทุกฉบับ แต่สร้างใหม่ถ้าค่าตั้งเปลี่ยน
   const key = `${cfg.host}:${cfg.port}:${cfg.user}:${cfg.secure}`;
   if (cached && cachedKey === key) return cached;
