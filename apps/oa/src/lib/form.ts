@@ -330,3 +330,36 @@ export function parseJson<T>(raw: string, fallback: T): T {
     return fallback;
   }
 }
+
+/**
+ * ค่าจากคำขอเดิมที่ยกไปใส่ฟอร์มใหม่ได้ ("คัดลอกไปยื่นใหม่")
+ *
+ * - ยกเฉพาะช่องที่ยังมีอยู่ในฟอร์มปัจจุบัน — แม่แบบอาจถูกแก้ไปแล้วตั้งแต่ใบเดิม
+ * - ไม่ยกไฟล์ (ช่อง FILE/IMAGE และคอลัมน์ไฟล์ในตาราง) — ไฟล์ผูกกับคำขอเดิม ต้องแนบใหม่
+ * - ไม่ยกวันที่เอกสาร — ใบใหม่ควรเป็นวันนี้
+ * - แถวตารางได้รหัสแถวใหม่ จะได้ไม่ชนกับไฟล์ของแถวในใบเดิม
+ */
+export function copyableValues(fields: Field[], saved: FormValues): FormValues {
+  const out: FormValues = {};
+  for (const f of fields) {
+    if (!isValueField(f) || !(f.field_key in saved)) continue;
+    if (f.type === "FILE" || f.type === "IMAGE") continue;
+    if (f.type === "DATE" && f.field_role === "DATE") continue;
+    const v = saved[f.field_key];
+    if (f.type === "TABLE") {
+      if (!Array.isArray(v)) continue;
+      const fileCols = new Set(f.columns.filter((c) => c.type === "FILE").map((c) => c.col_key));
+      out[f.field_key] = v.map((row) => {
+        const r: TableRow = {};
+        for (const [k, cell] of Object.entries((row ?? {}) as TableRow)) {
+          if (k !== ROW_ID && !fileCols.has(k)) r[k] = cell;
+        }
+        r[ROW_ID] = newRowId();
+        return r;
+      });
+      continue;
+    }
+    out[f.field_key] = v;
+  }
+  return out;
+}

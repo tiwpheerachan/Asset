@@ -9,9 +9,11 @@ import {
   getActiveFields,
   getFlowNodes,
   getTemplate,
+  getRequest,
   listActiveUsers,
   countMyDrafts
 } from "@/lib/queries";
+import { copyableValues, parseJson, type FormValues } from "@/lib/form";
 import { approverPhotos } from "@/lib/approver-photos";
 import RequestForm from "@/components/RequestForm";
 import { Avatar } from "@/components/ui";
@@ -23,8 +25,10 @@ export const dynamic = "force-dynamic";
 
 export default async function NewRequestPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ templateId: string }>;
+  searchParams: Promise<{ from?: string }>;
 }) {
   const user = await requireUser();
   const t = await getT();
@@ -34,6 +38,19 @@ export default async function NewRequestPage({
   if (!template || !template.active) notFound();
 
   const now = new Date().toISOString();
+  const fields = await getActiveFields(template.id);
+
+  // คัดลอกไปยื่นใหม่ (?from=<id>) — เฉพาะคำขอของตัวเอง แม่แบบเดียวกัน และไม่ใช่ร่าง
+  // ไม่ผ่านเงื่อนไขก็แค่เปิดฟอร์มเปล่า ไม่ต้องฟ้องอะไร
+  const fromId = Number((await searchParams).from) || 0;
+  const source = fromId ? await getRequest(fromId) : null;
+  const copyFrom =
+    source && source.requester_id === user.id && source.template_id === template.id && source.status !== "DRAFT"
+      ? source
+      : null;
+  const prefill: FormValues | undefined = copyFrom
+    ? copyableValues(fields, parseJson<FormValues>(copyFrom.data, {}))
+    : undefined;
 
   const nodes = await getFlowNodes(template.id);
   const users = await listActiveUsers();
@@ -91,9 +108,16 @@ export default async function NewRequestPage({
           </div>
         </div>
 
+        {copyFrom && (
+          <p className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-text-soft ring-1 ring-border">
+            {t("copy.banner", { docNo: copyFrom.doc_no })}
+          </p>
+        )}
+
         <RequestForm
           template={template}
-          fields={(await getActiveFields(template.id))}
+          prefill={prefill}
+          fields={fields}
           nodes={nodes}
           avatars={avatars}
           users={users}

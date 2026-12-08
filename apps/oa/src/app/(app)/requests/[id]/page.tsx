@@ -218,6 +218,13 @@ export default async function RequestDetailPage({
           {isOwner && (req.status === "DRAFT" || req.status === "RETURNED") && (
             <Link href={`/requests/${req.id}/edit`} className="tab">{t("common.edit")}</Link>
           )}
+          {/* คัดลอกไปยื่นใหม่ — ใช้บ่อยสุดกับใบที่ไม่อนุมัติ แก้ตามเหตุผลแล้วยื่นใหม่ได้ทันที
+              โดยไม่ต้องกรอกทุกช่องใหม่ (ใบเดิมยังอยู่เป็นประวัติ ไม่ถูกแตะ) */}
+          {ownRequest && req.status !== "DRAFT" && (
+            <Link href={`/requests/new/${req.template_id}?from=${req.id}`} className="tab">
+              {t("copy.action")}
+            </Link>
+          )}
         </div>
       </div>
 
