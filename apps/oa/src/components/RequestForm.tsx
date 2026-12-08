@@ -311,7 +311,7 @@ export default function RequestForm({
             การตรึงไว้จึงทำให้ส่วนล่างของมันไม่มีทางเลื่อนขึ้นมาให้เห็นได้เลย
             และภาพที่ไหลตามตลอดเวลาก็ดึงสายตาออกจากช่องที่กำลังกรอกอยู่ */}
         <div className="min-w-0">
-          <FlowPreview avatars={avatars} steps={preview.steps} missing={preview.missing} prelim={prelim} />
+          <FlowPreview avatars={avatars} steps={preview.steps} missing={preview.missing} missingManager={preview.missingManager} prelim={prelim} />
         </div>
       </div>
     </form>

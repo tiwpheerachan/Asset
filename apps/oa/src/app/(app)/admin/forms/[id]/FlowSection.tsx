@@ -6,6 +6,7 @@ import {
   deleteNodeAction,
   reorderNodesAction,
   deleteNodeMemberAction,
+  addManagerMemberAction,
   saveNodeAction,
   toggleNodeAction,
   type ActionState,
@@ -110,11 +111,9 @@ export default function FlowSection({
                     {n.name || t("builder.node.unnamed")}
                   </h3>
                   <p className="mt-0.5 break-words text-[13px] leading-snug text-muted">
-                    {n.members.length > 0 ? n.members.map((m) =>
-                      m.source === "USER"
-                        ? users.find((u) => u.id === m.user_id)?.name ?? `#${m.user_id}`
-                        : t(`jobRole.${m.job_role}`)
-                    ).join(", ") : t("builder.member.none")}
+                    {n.members.length > 0
+                      ? n.members.map((m) => memberLabel(m, users, t)).join(", ")
+                      : t("builder.member.none")}
                   </p>
                 </div>
                   <span className={`badge ${n.kind === "CC" ? "tone-sky" : "tone-neutral"}`}>
@@ -353,12 +352,8 @@ function MemberEditor({
           <li key={m.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2">
             {m.source === "USER" ? (
               <ApproverAvatar name={users.find((u) => u.id === m.user_id)?.name ?? "?"} email={users.find((u) => u.id === m.user_id)?.email} />
-            ) : <Avatar name={t(`jobRole.${m.job_role}`)} size={36} />}
-            <span className="min-w-0 break-words text-text">
-              {m.source === "USER"
-                ? users.find((u) => u.id === m.user_id)?.name ?? `#${m.user_id}`
-                : t(`jobRole.${m.job_role}`)}
-            </span>
+            ) : <Avatar name={memberLabel(m, users, t)} size={36} />}
+            <span className="min-w-0 break-words text-text">{memberLabel(m, users, t)}</span>
             {m.source === "JOB_ROLE" && m.scope === "DEPT" && (
               <span className="badge tone-neutral">{t("builder.member.sameDept")}</span>
             )}
@@ -378,6 +373,30 @@ function MemberEditor({
 
       {/* ตั้งผู้อนุมัติด้วยการพิมพ์ชื่อ Lark → เลือกจากรายชื่อระบบกลาง */}
       <DirectoryApproverPicker nodeId={node.id} templateId={template.id} compact />
+
+      {/* หัวหน้าของผู้จัดทำตามสายบังคับบัญชา — ไม่ต้องสร้างฟอร์มแยกต่อแผนก
+          ระบบหาให้เองจาก "หัวหน้า" ที่ตั้งไว้ในเมนูผู้ใช้ */}
+      <form action={addManagerMemberAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <input type="hidden" name="node_id" value={node.id} />
+        <input type="hidden" name="template_id" value={template.id} />
+        <select name="level" defaultValue="1" className="input h-10 w-auto min-w-0 py-0 text-sm"
+                aria-label={t("builder.member.managerLevel")}>
+          {[1, 2, 3, 4, 5].map((lv) => (
+            <option key={lv} value={lv}>{t(lv === 1 ? "builder.member.manager1" : "builder.member.managerN", { n: lv })}</option>
+          ))}
+        </select>
+        <button className="btn btn-soft h-10 px-3 text-sm">{t("builder.member.addManager")}</button>
+      </form>
     </div>
   );
+}
+
+/** ชื่อที่แสดงของผู้รับผิดชอบหนึ่งแถว */
+function memberLabel(m: FlowNodeFull["members"][number], users: User[], t: ReturnType<typeof useT>): string {
+  if (m.source === "USER") return users.find((u) => u.id === m.user_id)?.name ?? `#${m.user_id}`;
+  if (m.source === "MANAGER") {
+    return (m.level || 1) === 1 ? t("builder.member.manager1") : t("builder.member.managerN", { n: m.level });
+  }
+  if (m.source === "PICK") return t("builder.member.pick");
+  return t(`jobRole.${m.job_role}`);
 }

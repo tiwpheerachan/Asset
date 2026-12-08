@@ -301,10 +301,17 @@ export const COND_OP_LABEL: Record<CondOp, string> = {
 export type FlowNodeMember = {
   id: number;
   node_id: number;
-  source: "JOB_ROLE" | "USER";
+  /**
+   * JOB_ROLE = ตามตำแหน่งงาน · USER = ระบุตัวบุคคล
+   * MANAGER = หัวหน้าของผู้จัดทำตามสายบังคับบัญชา ชั้นที่ `level` (1 = หัวหน้าโดยตรง)
+   * PICK = ผู้จัดทำเลือกเองตอนยื่น
+   */
+  source: "JOB_ROLE" | "USER" | "MANAGER" | "PICK";
   job_role: JobRole | "";
   user_id: number | null;
   scope: "ANY" | "DEPT";
+  /** ชั้นของหัวหน้า (ใช้กับ MANAGER) */
+  level: number;
 };
 
 export type FlowNode = {

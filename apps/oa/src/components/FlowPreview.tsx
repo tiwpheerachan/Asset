@@ -38,12 +38,14 @@ export default function FlowPreview({
   steps,
   avatars = {},
   missing,
+  missingManager = [],
   prelim,
   heading,
 }: {
   steps: FlowStep[];
   avatars?: Record<number, string>;
   missing: JobRole[];
+  missingManager?: number[];
   prelim: boolean;
   heading?: string;
 }) {
@@ -66,6 +68,12 @@ export default function FlowPreview({
           {t("flow.preview.missingRoles", {
             roles: missing.map((r) => t(`jobRole.${r}`)).join(", "),
           })}
+        </div>
+      )}
+
+      {missingManager.length > 0 && (
+        <div className="rounded-xl tone-amber px-3 py-2 text-sm ring-1">
+          {t("flow.preview.missingManager")}
         </div>
       )}
 
