@@ -1047,7 +1047,11 @@ export const MESSAGES = {
     en: "Changes are saved to a draft automatically",
     zh: "修改将自动保存为草稿",
   },
-  "form.maxFile": { th: "ไฟล์ละไม่เกิน 10 MB", en: "Up to 10 MB per file", zh: "每个文件不超过 10 MB" },
+  "form.maxFile": {
+    th: "รูปภาพ, PDF หรือ Excel · ไฟล์ละไม่เกิน 10 MB · รวมไม่เกิน 20 ไฟล์ต่อคำขอ",
+    en: "Images, PDF or Excel · up to 10 MB each · max 20 files per request",
+    zh: "图片、PDF 或 Excel · 每个不超过 10 MB · 每张申请最多 20 个文件",
+  },
   "form.noColumns": {
     th: "ยังไม่ได้ตั้งคอลัมน์ให้ตารางนี้ — ให้ผู้ดูแลระบบตั้งที่หน้าแม่แบบฟอร์ม",
     en: "This table has no columns yet — an administrator must configure it in the form template.",
