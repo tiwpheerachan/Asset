@@ -21,7 +21,7 @@ export async function buildFlow(
   requester: User,
 ): Promise<string | null> {
   const nodes = getFlowNodes(templateId);
-  const { steps, missing, missingManager } = resolveFlow({
+  const { steps, missing, missingManager, missingPick } = resolveFlow({
     nodes: await nodes, users: await listActiveUsers(), data, requester, stage,
   });
 
@@ -32,6 +32,10 @@ export async function buildFlow(
   if (missingManager.length > 0) {
     const lv = missingManager.map((n) => (n === 1 ? "หัวหน้าโดยตรง" : `หัวหน้าชั้นที่ ${n}`)).join(", ");
     return `ฟอร์มนี้ต้องให้${lv}อนุมัติ แต่ยังไม่ได้กำหนดหัวหน้าของคุณในระบบ — ให้ผู้ดูแลระบบตั้ง "หัวหน้า" ที่เมนูผู้ใช้ก่อน`;
+  }
+  if (missingPick.length > 0) {
+    const names = missingPick.map((p) => (p.name ? `"${p.name}"` : "ที่ให้เลือกเอง")).join(", ");
+    return `กรุณาเลือกผู้อนุมัติในขั้น ${names} ก่อนส่ง`;
   }
   if (!steps.some((s) => s.kind === "APPROVE")) {
     return `แม่แบบนี้ยังไม่มีขั้นอนุมัติที่ใช้ได้ในระดับ${STAGE_LABEL[stage]} — ให้ผู้ดูแลระบบตั้งค่าที่เมนูแม่แบบฟอร์ม`;

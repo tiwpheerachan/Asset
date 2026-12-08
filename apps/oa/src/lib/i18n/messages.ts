@@ -1542,6 +1542,20 @@ export const MESSAGES = {
     en: "This form needs your manager's approval, but no manager is set for you — contact an admin.",
     zh: "此表单需要您的上级审批，但系统中尚未设置您的上级 — 请联系管理员。",
   },
+  "builder.member.addPick": { th: "ให้ผู้จัดทำเลือกผู้อนุมัติเอง", en: "Let the requester choose", zh: "由申请人自选" },
+  "pick.title": { th: "เลือกผู้อนุมัติ", en: "Choose approvers", zh: "选择审批人" },
+  "pick.hint": {
+    th: "ฟอร์มนี้ให้คุณเลือกผู้อนุมัติเองในบางขั้น — เลือกได้หลายคน",
+    en: "This form lets you choose the approvers for some steps — you can pick several people.",
+    zh: "此表单部分步骤由您自选审批人 — 可选多人。",
+  },
+  "pick.step": { th: "ขั้นที่ให้เลือกเอง", en: "Step chosen by you", zh: "自选步骤" },
+  "pick.add": { th: "+ เพิ่มผู้อนุมัติ", en: "+ Add approver", zh: "+ 添加审批人" },
+  "pick.missing": {
+    th: "ยังไม่ได้เลือกผู้อนุมัติในขั้นที่ให้เลือกเอง — เลือกก่อนส่ง",
+    en: "You haven't chosen approvers for a step that requires it — choose before submitting.",
+    zh: "尚未为自选步骤选择审批人 — 请在提交前选择。",
+  },
   "builder.member.sameDept": { th: "แผนกเดียวกับผู้จัดทำ", en: "Requester's department", zh: "与申请人同部门" },
 
   /* ---------- ตั้งผู้อนุมัติด้วยชื่อ Lark (ดึงจาก Central Login) ---------- */

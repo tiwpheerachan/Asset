@@ -36,7 +36,34 @@ export type FlowResult = {
   missing: JobRole[];
   /** ชั้นหัวหน้าที่ขั้นอนุมัติต้องการ แต่ผู้จัดทำไม่มีหัวหน้าชั้นนั้น (ยังไม่ได้กำหนดในระบบ) */
   missingManager: number[];
+  /** ขั้นอนุมัติแบบ "ผู้จัดทำเลือกเอง" ที่ยังไม่ได้เลือกใคร */
+  missingPick: { node_id: number; name: string }[];
 };
+
+/* ---------- ผู้จัดทำเลือกผู้อนุมัติเอง (PICK) ---------- */
+
+/** คีย์ใน data ของคำขอที่เก็บผู้อนุมัติที่ผู้จัดทำเลือก: { [node_id]: user_id[] } */
+export const PICK_KEY = "__pick";
+export type Picks = Record<string, number[]>;
+
+export function picksOf(data: Record<string, unknown>): Picks {
+  const raw = data[PICK_KEY];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Picks = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(v)) continue;
+    const ids = v.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (ids.length) out[k] = [...new Set(ids)];
+  }
+  return out;
+}
+
+/** ขั้นที่มีผู้อนุมัติแบบ "ผู้จัดทำเลือกเอง" และใช้กับคำขอใบนี้ — ให้ฟอร์มแสดงช่องเลือก */
+export function pickNodes(nodes: FlowNodeFull[], data: Record<string, unknown>, stage?: Stage): FlowNodeFull[] {
+  return nodes.filter(
+    (n) => nodeApplies(n, data) && (!stage || n.stage === stage) && n.members.some((m) => m.source === "PICK"),
+  );
+}
 
 /* ---------- เงื่อนไขของโหนด ---------- */
 
@@ -146,6 +173,8 @@ export function resolveFlow({
   const steps: FlowStep[] = [];
   const missing: JobRole[] = [];
   const missingManager: number[] = [];
+  const missingPick: { node_id: number; name: string }[] = [];
+  const picks = picksOf(data);
   // อนุญาตให้ผู้จัดทำอนุมัติงานตัวเองได้ (ปิดกฎกันอนุมัติตัวเองทั้งระบบ)
   // approvedBy ยังใช้กันอนุมัติซ้ำข้ามขั้นตามเดิม แค่ไม่ตัดผู้จัดทำออกตั้งแต่ต้น
   const approvedBy = new Set<number>();
@@ -156,6 +185,17 @@ export function resolveFlow({
     const seen = new Set<number>();
 
     for (const m of node.members) {
+      if (m.source === "PICK") {
+        // ผู้จัดทำเลือกเองได้หลายคน — ตัดตัวเองออก (อนุมัติงานตัวเองไม่ได้) และคนที่ปิดบัญชีแล้ว
+        for (const id of picks[String(node.id)] ?? []) {
+          const pu = users.find((x) => x.id === id && x.active);
+          if (!pu || pu.id === requester.id || seen.has(pu.id)) continue;
+          if (node.kind === "APPROVE" && approvedBy.has(pu.id)) continue;
+          seen.add(pu.id);
+          members.push({ user_id: pu.id, name: pu.name, avatar: pu.avatar_url || undefined, job_role: "", title: pu.position || "" });
+        }
+        continue;
+      }
       const { user, missing: miss } = resolveMember(m, users, requester);
       if (miss && !missing.includes(miss)) missing.push(miss);
       if (!user) {
@@ -178,7 +218,13 @@ export function resolveFlow({
       });
     }
 
-    if (members.length === 0) continue; // ไม่เหลือใครในขั้นนี้ — ข้าม
+    if (members.length === 0) {
+      // ขั้นอนุมัติที่ให้ผู้จัดทำเลือกเองแต่ยังไม่ได้เลือก = ต้องเลือกก่อนส่ง (ไม่ข้ามเงียบ ๆ)
+      if (node.kind === "APPROVE" && node.members.some((m) => m.source === "PICK")) {
+        missingPick.push({ node_id: node.id, name: node.name });
+      }
+      continue; // ไม่เหลือใครในขั้นนี้ — ข้าม
+    }
     if (node.kind === "APPROVE") for (const m of members) approvedBy.add(m.user_id);
 
     counter[node.stage] += 1;
@@ -192,7 +238,7 @@ export function resolveFlow({
     });
   }
 
-  return { steps, missing, missingManager };
+  return { steps, missing, missingManager, missingPick };
 }
 
 function defaultNodeName(node: FlowNodeFull, members: FlowMemberResolved[]): string {
