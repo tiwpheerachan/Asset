@@ -276,6 +276,7 @@ export const MESSAGES = {
   "common.next": { th: "ถัดไป", en: "Next", zh: "下一页" },
   "common.pageOf": { th: "หน้า {page} จาก {pages}", en: "Page {page} of {pages}", zh: "第 {page} / {pages} 页" },
   "list.exportCsv": { th: "ส่งออก CSV", en: "Export CSV", zh: "导出 CSV" },
+  "list.exportXlsx": { th: "ส่งออก Excel", en: "Export Excel", zh: "导出 Excel" },
   "list.filter.anyStatus": { th: "ทุกสถานะ", en: "Any status", zh: "全部状态" },
   "list.filter.anyType": { th: "ทุกประเภท", en: "Any type", zh: "全部类型" },
   "list.filter.from": { th: "ตั้งแต่วันที่", en: "From", zh: "起始日期" },
