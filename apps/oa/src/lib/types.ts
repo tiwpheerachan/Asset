@@ -21,6 +21,8 @@ export type User = {
   department_id: number | null;
   /** หัวหน้าโดยตรง — ใช้ไล่สิทธิ์การมองเห็นตามสายบังคับบัญชา */
   manager_id: number | null;
+  /** ที่มาของ manager_id: '' ยังไม่ตั้ง · LARK ดึงจาก Lark/Feishu · MANUAL แอดมินตั้งเอง (Lark ไม่ทับ) */
+  manager_source?: string;
   /** ผู้ตรวจสอบ: เห็นทุกใบเพื่อตรวจย้อนหลัง แต่ไม่ได้สิทธิ์อนุมัติหรือแก้ */
   can_audit: number;
   /** ชื่อแผนกที่ join มาจากตาราง departments — อ่านอย่างเดียว */

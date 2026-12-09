@@ -661,3 +661,9 @@ ALTER TABLE flow_node_members ADD CONSTRAINT flow_node_members_source_check
 -- เงื่อนไขหลายข้อของขั้นอนุมัติ: JSON [[rule, …], …] = (ข้อในกลุ่ม AND กัน) แล้วกลุ่ม OR กัน
 -- '' = ใช้เงื่อนไขแบบเดิมข้อเดียว (cond_field/cond_op/cond_value)
 ALTER TABLE flow_nodes ADD COLUMN IF NOT EXISTS cond_json TEXT NOT NULL DEFAULT '';
+
+-- ที่มาของหัวหน้า (users.manager_id)
+--   ''     = ยังไม่เคยตั้ง
+--   LARK   = ดึงจากสายบังคับบัญชาใน Lark/Feishu (ระบบดึงซ้ำอัตโนมัติ)
+--   MANUAL = แอดมินตั้งเองในหน้าผู้ใช้ — การดึงจาก Lark จะไม่ทับ
+ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_source TEXT NOT NULL DEFAULT '';

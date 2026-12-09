@@ -2281,6 +2281,63 @@ export async function updateUserMenuAccessAction(form: FormData): Promise<void> 
 }
 
 /**
+ * ตั้ง "หัวหน้า" ของผู้ใช้ด้วยมือ (B) หรือคืนให้ใช้ข้อมูลจาก Lark (A)
+ *   mode=manual → บันทึก manager_id และล็อกเป็น MANUAL (ตัวดึงจาก Lark จะไม่ทับ)
+ *   mode=lark   → ปลดล็อก แล้วดึงจาก Lark ทันทีถ้าตั้งค่าไว้
+ * ไม่ผูกกับ rolesAreLocal — หัวหน้าไม่ได้มาจากระบบกลาง จึงแก้ได้ทุกโหมด
+ */
+export async function setUserManagerAction(form: FormData): Promise<void> {
+  await requireSuperAdmin();
+  const id = Number(form.get("user_id"));
+  if (!Number.isInteger(id) || id <= 0) redirect("/admin/users?err=bad");
+  const back = `/admin/users/${id}`;
+
+  if (String(form.get("mode") ?? "") === "lark") {
+    await db.prepare("UPDATE users SET manager_source = '' WHERE id = ?").run(id);
+    const { syncManagersFromLark } = await import("./manager-sync-run");
+    const r = await syncManagersFromLark();
+    revalidatePath(back);
+    revalidatePath("/admin/users");
+    redirect(`${back}?ok=${r.ok ? "mgrlark" : "mgrunlock"}`);
+  }
+
+  const raw = String(form.get("manager_id") ?? "").trim();
+  const managerId = raw === "" ? null : Number(raw);
+  if (managerId !== null) {
+    if (!Number.isInteger(managerId) || managerId <= 0) redirect(`${back}?err=mgr`);
+    const boss = await db.prepare("SELECT id FROM users WHERE id = ? AND active = 1").get(managerId);
+    if (!boss) redirect(`${back}?err=mgr`);
+    const edges = (await db.prepare("SELECT id, manager_id FROM users").all()) as OrgEdge[];
+    if (!canBeManager(edges, id, managerId)) redirect(`${back}?err=mgrcycle`);
+  }
+
+  await db.prepare("UPDATE users SET manager_id = ?, manager_source = 'MANUAL' WHERE id = ?").run(managerId, id);
+  revalidatePath(back);
+  revalidatePath("/admin/users");
+  redirect(`${back}?ok=mgr`);
+}
+
+/** ปุ่ม "ดึงหัวหน้าจาก Lark" ในหน้าผู้ใช้ — คืนผลให้หน้าจอแสดง */
+export async function syncManagersAction(): Promise<{ ok?: string; error?: string }> {
+  await requireSuperAdmin();
+  const { syncManagersFromLark } = await import("./manager-sync-run");
+  const r = await syncManagersFromLark();
+  revalidatePath("/admin/users");
+  if (!r.ok) return { error: r.error };
+  const s = r.stats;
+  if (r.noLeaderField) {
+    return { error: "Lark ไม่ส่งข้อมูลหัวหน้ามา — แอป Lark ยังไม่ได้รับสิทธิ์อ่านข้อมูลหัวหน้า/องค์กรของพนักงาน (ให้แอดมิน Lark เปิดสิทธิ์แล้วกดใหม่)" };
+  }
+  return {
+    ok:
+      `เช็ก ${s.checked} คน · มีหัวหน้าใน Lark ${s.withLeader} · เปลี่ยน ${s.changed}` +
+      (s.leaderMissing ? ` · หัวหน้ายังไม่มีบัญชีในระบบ ${s.leaderMissing}` : "") +
+      (s.manual ? ` · ข้ามที่ตั้งเอง ${s.manual}` : "") +
+      (s.unlinked ? ` · ยังจับคู่บัญชี Lark ไม่ได้ ${s.unlinked}` : ""),
+  };
+}
+
+/**
  * บันทึกขอบเขตการเห็นข้อมูลรายคน (data_scope)
  * ''/role → null (ตามบทบาท) · SELF/DEPT/COMPANY → ทับค่าตามบทบาท
  */

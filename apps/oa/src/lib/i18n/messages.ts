@@ -1930,6 +1930,22 @@ export const MESSAGES = {
     zh: "引用已批准的申请",
   },
 
+  "users.col.manager": { th: "หัวหน้า", en: "Manager", zh: "直属上级" },
+  "users.mgr.title": { th: "หัวหน้า (สายบังคับบัญชา)", en: "Managers (reporting line)", zh: "直属上级（汇报关系）" },
+  "users.mgr.hint": {
+    th: "ดึงหัวหน้าโดยตรงของทุกคนจาก Lark/Feishu อัตโนมัติวันละครั้ง · แก้รายคนได้ในหน้าผู้ใช้ (ค่าที่ตั้งเองจะไม่ถูกทับ)",
+    en: "Direct managers are pulled from Lark/Feishu once a day · override per user on their page (manual values are kept)",
+    zh: "每天自动从飞书同步直属上级 · 可在用户页面单独修改（手动设置不会被覆盖）",
+  },
+  "users.mgr.sync": { th: "ดึงหัวหน้าจาก Lark ตอนนี้", en: "Sync managers from Lark now", zh: "立即从飞书同步上级" },
+  "users.mgr.syncing": { th: "กำลังดึง…", en: "Syncing…", zh: "同步中…" },
+  "users.mgr.last": { th: "ดึงล่าสุด", en: "Last sync", zh: "上次同步" },
+  "users.mgr.manual": { th: "ตั้งเอง", en: "manual", zh: "手动" },
+  "users.mgr.noLark": {
+    th: "ยังไม่ได้เชื่อม Lark (LARK_APP_ID / LARK_APP_SECRET) — ตั้งหัวหน้าเองได้ในหน้าผู้ใช้แต่ละคน",
+    en: "Lark is not connected (LARK_APP_ID / LARK_APP_SECRET) — set managers manually on each user's page",
+    zh: "尚未连接飞书（LARK_APP_ID / LARK_APP_SECRET）— 可在各用户页面手动设置上级",
+  },
   "colType.TEXT": { th: "ข้อความ", en: "Text", zh: "文本" },
   "colType.NUMBER": { th: "ตัวเลข", en: "Number", zh: "数字" },
   "colType.MONEY": { th: "จำนวนเงิน", en: "Money", zh: "金额" },
