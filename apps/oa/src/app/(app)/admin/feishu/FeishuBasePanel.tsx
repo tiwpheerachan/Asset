@@ -84,11 +84,11 @@ export default function FeishuBasePanel({
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-500">
               <tr>
-                <th className="px-3 py-2">ตาราง</th>
-                <th className="px-3 py-2">ซิงก์</th>
-                <th className="px-3 py-2">เรคคอร์ด</th>
-                <th className="px-3 py-2">ซิงก์ล่าสุด</th>
-                <th className="px-3 py-2"></th>
+                <th scope="col" className="px-3 py-2">ตาราง</th>
+                <th scope="col" className="px-3 py-2">ซิงก์</th>
+                <th scope="col" className="px-3 py-2">เรคคอร์ด</th>
+                <th scope="col" className="px-3 py-2">ซิงก์ล่าสุด</th>
+                <th scope="col" className="px-3 py-2"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">

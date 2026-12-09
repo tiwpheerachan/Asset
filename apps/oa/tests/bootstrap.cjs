@@ -36,10 +36,24 @@ const { execFileSync } = require("node:child_process");
 
 const base = process.env.TEST_DATABASE_URL || "postgresql://localhost:5432/approve_test";
 const schema = `t${process.pid}_${Date.now().toString(36)}`;
+/*
+ * extension (เช่น pg_trgm) มีได้ชุดเดียวต่อฐานข้อมูล — ถ้าปล่อยให้ schema.pg.sql สร้างเอง
+ * มันจะไปอยู่ใน schema ของกระบวนการแรก แล้วกระบวนการอื่นมองไม่เห็น (gin_trgm_ops does not exist)
+ * และพอกระบวนการแรกจบ DROP SCHEMA CASCADE ก็ลบ extension ทิ้งไปด้วย
+ * จึงสร้างไว้ที่ public ครั้งเดียว (ย้ายกลับมาถ้าเคยตกค้างอยู่ใน schema เทสต์เก่า) และใส่ public ท้าย search_path
+ */
+execFileSync("psql", ["-q", "-d", base, "-c", `
+  CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public;
+  DO $$ BEGIN
+    IF (SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+         WHERE e.extname = 'pg_trgm') <> 'public' THEN
+      ALTER EXTENSION pg_trgm SET SCHEMA public;
+    END IF;
+  END $$;`], { stdio: ["ignore", "ignore", "inherit"] });
 execFileSync("psql", ["-q", "-d", base, "-c", `CREATE SCHEMA IF NOT EXISTS ${schema}`], {
   stdio: ["ignore", "ignore", "inherit"],
 });
-process.env.DATABASE_URL = `${base}?options=-c%20search_path%3D${schema}`;
+process.env.DATABASE_URL = `${base}?options=-c%20search_path%3D${schema}%2Cpublic`;
 process.on("exit", () => {
   try {
     execFileSync("psql", ["-q", "-d", base, "-c", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], {

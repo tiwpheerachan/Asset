@@ -101,9 +101,9 @@ export default function AccountingView({ forms }: { forms: Form[] }) {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs text-gray-500">
                 <tr>
-                  <th className="px-3 py-2">เลขที่</th><th className="px-3 py-2">ผู้ยื่น</th><th className="px-3 py-2">วันที่</th>
-                  <th className="px-3 py-2 text-right">ยอดฟอร์ม</th><th className="px-3 py-2 text-right">ยอด AI อ่าน</th>
-                  <th className="px-3 py-2">สถานะ</th><th className="px-3 py-2"></th>
+                  <th scope="col" className="px-3 py-2">เลขที่</th><th scope="col" className="px-3 py-2">ผู้ยื่น</th><th scope="col" className="px-3 py-2">วันที่</th>
+                  <th scope="col" className="px-3 py-2 text-right">ยอดฟอร์ม</th><th scope="col" className="px-3 py-2 text-right">ยอด AI อ่าน</th>
+                  <th scope="col" className="px-3 py-2">สถานะ</th><th scope="col" className="px-3 py-2"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">

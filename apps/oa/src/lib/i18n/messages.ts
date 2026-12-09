@@ -1937,6 +1937,7 @@ export const MESSAGES = {
   "colType.SELECT": { th: "ตัวเลือก", en: "Select", zh: "选择" },
   "colType.USER": { th: "บุคคล", en: "Person", zh: "人员" },
   "colType.MULTISELECT": { th: "ตัวเลือก (หลายค่า)", en: "Multi-select", zh: "多选" },
+  "colType.DROPDOWN": { th: "ดรอปดาวน์", en: "Dropdown", zh: "下拉选择" },
   "colType.FILE": { th: "ไฟล์แนบ", en: "File", zh: "附件" },
 
   "fieldRole.": { th: "— ไม่ใช่ —", en: "— None —", zh: "— 无 —" },
