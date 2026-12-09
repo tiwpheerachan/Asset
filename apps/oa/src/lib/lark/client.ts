@@ -151,33 +151,8 @@ export async function syncLarkAvatars(users: User[]): Promise<number> {
   return updated;
 }
 
-/**
- * ดึง "หัวหน้าโดยตรง" (leader_user_id) ของแต่ละคนจาก Contact API
- * - คืน open_id → open_id ของหัวหน้า ('' = ไม่มีหัวหน้า) · คนที่ Lark ไม่ส่งกลับมาจะไม่มี key
- * - ต้องให้แอปมีสิทธิ์อ่านข้อมูลองค์กรของผู้ใช้ (หัวหน้า) และขอบเขตรายชื่อครอบคลุมพนักงาน
- *   ถ้าไม่มีสิทธิ์ Lark จะไม่ส่งฟิลด์ leader_user_id มาเลย → ดูจาก fieldSeen
- */
-export async function fetchLarkLeaders(
-  openIds: string[],
-): Promise<{ leaders: Map<string, string>; fieldSeen: boolean }> {
-  const leaders = new Map<string, string>();
-  let fieldSeen = false;
-  for (let i = 0; i < openIds.length; i += 50) {
-    const chunk = openIds.slice(i, i + 50);
-    const qs = new URLSearchParams();
-    qs.set("user_id_type", "open_id");
-    for (const id of chunk) qs.append("user_ids", id);
-    const data = await call<{ items?: { open_id?: string; leader_user_id?: string }[] }>(
-      `/open-apis/contact/v3/users/batch?${qs.toString()}`,
-    );
-    for (const row of data.items ?? []) {
-      if (!row.open_id) continue;
-      if (row.leader_user_id !== undefined) fieldSeen = true;
-      leaders.set(row.open_id, row.leader_user_id ?? "");
-    }
-  }
-  return { leaders, fieldSeen };
-}
+/** ตัวเรียก API ของแอปแจ้งเตือน (LARK_*) — ส่งให้ lib/lark/contact.ts ใช้ร่วม */
+export const larkCall = call;
 
 export async function getUserByLarkId(openId: string): Promise<User | null> {
   return (

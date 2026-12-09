@@ -3,8 +3,7 @@ import { requireSuperAdmin } from "@/lib/auth";
 import { listAllUsers, fillMissingAvatarsFromDirectory } from "@/lib/queries";
 import { updateUserAccessAction, addUserFromDirectoryAction, bulkUpdateUsersAction, syncManagersAction } from "@/lib/actions";
 import ManagerSyncButton from "@/components/ManagerSyncButton";
-import { lastManagerSync } from "@/lib/manager-sync-run";
-import { larkReady } from "@/lib/lark/config";
+import { lastManagerSync, managerSyncSource, SOURCE_LABEL } from "@/lib/manager-sync-run";
 import { rolesAreLocal } from "@/lib/sso/config";
 import { PageShell, PageTitle, SectionCard, EmptyState } from "@/components/layout-bits";
 import AddUserPicker from "@/components/AddUserPicker";
@@ -32,7 +31,7 @@ export default async function UsersAdminPage({
   const canEdit = rolesAreLocal();
   const nameById = new Map(users.map((u) => [u.id, u.name]));
   const lastSync = await lastManagerSync();
-  const lark = larkReady();
+  const syncSource = managerSyncSource();
 
   const flash =
     sp.ok === "added" ? { tone: "ok", msg: t("users.flash.added") }
@@ -93,8 +92,9 @@ export default async function UsersAdminPage({
         )}
 
         <SectionCard title={t("users.mgr.title")} hint={t("users.mgr.hint")}>
-          {lark ? (
+          {syncSource ? (
             <div className="space-y-2">
+              <p className="text-[11px] text-muted">{t("users.mgr.source")}: {SOURCE_LABEL[syncSource]}</p>
               <ManagerSyncButton action={syncManagersAction} label={t("users.mgr.sync")} busyLabel={t("users.mgr.syncing")} />
               {lastSync && (
                 <p className="text-[11px] text-muted">

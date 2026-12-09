@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/auth";
 import { getUser, getUserActivity, fillMissingAvatarsFromDirectory, listActiveUsers } from "@/lib/queries";
 import { updateUserMenuAccessAction, updateUserDataScopeAction, setUserManagerAction } from "@/lib/actions";
-import { larkReady } from "@/lib/lark/config";
+import { managerSyncSource } from "@/lib/manager-sync-run";
 import { rolesAreLocal } from "@/lib/sso/config";
 import { PageShell, PageTitle, SectionCard } from "@/components/layout-bits";
 import { Avatar } from "@/components/ui";
@@ -47,7 +47,7 @@ export default async function UserProfilePage({
   const manager = user.manager_id ? people.find((p) => p.id === user.manager_id) ?? null : null;
   const reports = people.filter((p) => p.manager_id === uid);
   const mgrSource = user.manager_source ?? "";
-  const lark = larkReady();
+  const lark = managerSyncSource() !== null;
   const canEdit = rolesAreLocal();
   const explicit = parseMenuAccess(user.menu_access);
   const initialKeys = explicit ?? roleDefaultMenuKeys(user.role);
