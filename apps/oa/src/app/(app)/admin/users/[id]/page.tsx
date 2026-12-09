@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/auth";
-import { getUser, getUserActivity, fillMissingAvatarsFromDirectory } from "@/lib/queries";
-import { updateUserMenuAccessAction, updateUserDataScopeAction } from "@/lib/actions";
+import { getUser, getUserActivity, fillMissingAvatarsFromDirectory, listActiveUsers } from "@/lib/queries";
+import { updateUserMenuAccessAction, updateUserDataScopeAction, setUserManagerAction } from "@/lib/actions";
+import { larkReady } from "@/lib/lark/config";
 import { rolesAreLocal } from "@/lib/sso/config";
 import { PageShell, PageTitle, SectionCard } from "@/components/layout-bits";
 import { Avatar } from "@/components/ui";
@@ -42,6 +43,11 @@ export default async function UserProfilePage({
   await fillMissingAvatarsFromDirectory([user]);
 
   const activity = await getUserActivity(uid);
+  const people = await listActiveUsers();
+  const manager = user.manager_id ? people.find((p) => p.id === user.manager_id) ?? null : null;
+  const reports = people.filter((p) => p.manager_id === uid);
+  const mgrSource = user.manager_source ?? "";
+  const lark = larkReady();
   const canEdit = rolesAreLocal();
   const explicit = parseMenuAccess(user.menu_access);
   const initialKeys = explicit ?? roleDefaultMenuKeys(user.role);
@@ -50,6 +56,11 @@ export default async function UserProfilePage({
   const flash =
     sp.ok === "perm" ? { tone: "ok", msg: "บันทึกสิทธิ์เมนูแล้ว" }
     : sp.ok === "scope" ? { tone: "ok", msg: "บันทึกขอบเขตข้อมูลแล้ว" }
+    : sp.ok === "mgr" ? { tone: "ok", msg: "บันทึกหัวหน้าแล้ว (ตั้งเอง — การดึงจาก Lark จะไม่ทับ)" }
+    : sp.ok === "mgrlark" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้หัวหน้าตาม Lark และดึงข้อมูลล่าสุดแล้ว" }
+    : sp.ok === "mgrunlock" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้หัวหน้าตาม Lark แล้ว — จะอัปเดตในรอบดึงข้อมูลถัดไป" }
+    : sp.err === "mgr" ? { tone: "err", msg: "เลือกหัวหน้าไม่ถูกต้อง (ต้องเป็นผู้ใช้ที่ยังใช้งานอยู่)" }
+    : sp.err === "mgrcycle" ? { tone: "err", msg: "ตั้งไม่ได้: คนที่เลือกเป็นลูกน้องของคนนี้อยู่แล้ว สายบังคับบัญชาจะวนเป็นวงกลม" }
     : sp.err === "self" ? { tone: "err", msg: "ปรับสิทธิ์ตัวเองไม่ได้: ต้องคงเมนู “ผู้ใช้และสิทธิ์” ไว้เสมอ" }
     : sp.err ? { tone: "err", msg: "บันทึกไม่สำเร็จ" }
     : null;
@@ -91,6 +102,56 @@ export default async function UserProfilePage({
               <Field label="สถานะ">
                 {user.active ? <span className="text-ok">ใช้งาน</span> : <span className="text-muted">ปิดใช้งาน</span>}
               </Field>
+            </div>
+          </div>
+        </SectionCard>
+
+        {/* หัวหน้า — ใช้กับขั้นอนุมัติแบบ "หัวหน้าตามสายบังคับบัญชา" และสิทธิ์เห็นเอกสารของลูกน้อง */}
+        <SectionCard
+          title="หัวหน้า (สายบังคับบัญชา)"
+          hint="ใช้กับขั้นอนุมัติแบบ “หัวหน้าตามสายบังคับบัญชา” และให้หัวหน้าเห็นเอกสารของลูกน้อง"
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              {manager ? (
+                <div className="flex items-center gap-2">
+                  <Avatar name={manager.name} size={32} src={manager.avatar_url || undefined} />
+                  <Link href={`/admin/users/${manager.id}`} className="text-sm font-medium text-text hover:underline">
+                    {manager.name}
+                  </Link>
+                </div>
+              ) : (
+                <span className="text-sm text-muted">ยังไม่มีหัวหน้า</span>
+              )}
+              <span className="badge bg-surface text-text-soft ring-border-strong">
+                {mgrSource === "MANUAL" ? "ตั้งเอง (ล็อกไว้)" : mgrSource === "LARK" ? "จาก Lark" : "ยังไม่ได้ตั้ง"}
+              </span>
+            </div>
+
+            <form action={setUserManagerAction} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="user_id" value={user.id} />
+              <label className="min-w-[16rem] flex-1">
+                <span className="mb-1 block text-[11px] text-muted">ตั้งหัวหน้าเอง</span>
+                <select name="manager_id" defaultValue={user.manager_id ?? ""} className="bar-field w-full">
+                  <option value="">— ไม่มีหัวหน้า —</option>
+                  {people.filter((p) => p.id !== user.id).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}{p.department ? ` · ${p.department}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" name="mode" value="manual" className="btn-primary h-10 px-5">บันทึก (ตั้งเอง)</button>
+              {mgrSource === "MANUAL" && (
+                <button type="submit" name="mode" value="lark" className="btn-ghost h-10 px-4">
+                  {lark ? "กลับไปใช้ตาม Lark" : "ปลดล็อก (ใช้ตาม Lark)"}
+                </button>
+              )}
+            </form>
+
+            <div className="text-[11px] text-muted">
+              ลูกน้องโดยตรง {reports.length} คน
+              {reports.length > 0 && `: ${reports.slice(0, 8).map((r) => r.name).join(", ")}${reports.length > 8 ? " …" : ""}`}
             </div>
           </div>
         </SectionCard>

@@ -286,4 +286,7 @@ setTimeout(() => {
   import("./reminders")
     .then((m) => m.startReminderScheduler())
     .catch((e) => console.error("[reminder] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
+  import("./manager-sync-run")
+    .then((m) => m.startManagerSyncScheduler())
+    .catch((e) => console.error("[manager-sync] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
 }, 5_000).unref?.();

@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { requireSuperAdmin } from "@/lib/auth";
 import { listAllUsers, fillMissingAvatarsFromDirectory } from "@/lib/queries";
-import { updateUserAccessAction, addUserFromDirectoryAction, bulkUpdateUsersAction } from "@/lib/actions";
+import { updateUserAccessAction, addUserFromDirectoryAction, bulkUpdateUsersAction, syncManagersAction } from "@/lib/actions";
+import ManagerSyncButton from "@/components/ManagerSyncButton";
+import { lastManagerSync } from "@/lib/manager-sync-run";
+import { larkReady } from "@/lib/lark/config";
 import { rolesAreLocal } from "@/lib/sso/config";
 import { PageShell, PageTitle, SectionCard, EmptyState } from "@/components/layout-bits";
 import AddUserPicker from "@/components/AddUserPicker";
@@ -27,6 +30,9 @@ export default async function UsersAdminPage({
   const users = await listAllUsers();
   await fillMissingAvatarsFromDirectory(users); // เติมรูปจากไดเรกทอรีให้คนที่ SSO ไม่ส่งรูปมา
   const canEdit = rolesAreLocal();
+  const nameById = new Map(users.map((u) => [u.id, u.name]));
+  const lastSync = await lastManagerSync();
+  const lark = larkReady();
 
   const flash =
     sp.ok === "added" ? { tone: "ok", msg: t("users.flash.added") }
@@ -86,6 +92,22 @@ export default async function UsersAdminPage({
           />
         )}
 
+        <SectionCard title={t("users.mgr.title")} hint={t("users.mgr.hint")}>
+          {lark ? (
+            <div className="space-y-2">
+              <ManagerSyncButton action={syncManagersAction} label={t("users.mgr.sync")} busyLabel={t("users.mgr.syncing")} />
+              {lastSync && (
+                <p className="text-[11px] text-muted">
+                  {t("users.mgr.last")}: {new Date(lastSync.at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}
+                  {lastSync.ok ? "" : ` · ${lastSync.error}`}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">{t("users.mgr.noLark")}</p>
+          )}
+        </SectionCard>
+
         <SectionCard title={t("users.cardTitle")} hint={t("users.cardHint", { n: String(users.length) })}>
           {users.length === 0 ? (
             <EmptyState>{t("users.empty")}</EmptyState>
@@ -96,6 +118,7 @@ export default async function UsersAdminPage({
                   <tr>
                     <th scope="col">{t("users.col.user")}</th>
                     <th scope="col">{t("users.col.dept")}</th>
+                    <th scope="col">{t("users.col.manager")}</th>
                     <th scope="col">{t("users.col.role")}</th>
                     <th scope="col">{t("users.col.jobRole")}</th>
                     <th scope="col">{t("users.col.status")}</th>
@@ -117,6 +140,18 @@ export default async function UsersAdminPage({
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-text-soft">
                         {u.department || <span className="text-muted">—</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-text-soft">
+                        {u.manager_id ? (
+                          <span>
+                            {nameById.get(u.manager_id) ?? "—"}
+                            {u.manager_source === "MANUAL" && (
+                              <span className="ml-1 text-[11px] text-muted">({t("users.mgr.manual")})</span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <form id={`f-${u.id}`} action={updateUserAccessAction} className="contents">
