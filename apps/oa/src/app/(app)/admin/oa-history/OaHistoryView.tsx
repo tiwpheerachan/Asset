@@ -95,7 +95,7 @@ export default function OaHistoryView({ locale, initSyncs, initChanges, counts }
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
               <thead className="bg-gray-50 text-left text-[11px] uppercase tracking-wide text-gray-400">
-                <tr><th className="px-4 py-2.5">{L("time")}</th><th className="px-4 py-2.5">{L("by")}</th><th className="px-4 py-2.5 text-right">{L("cameIn")}</th><th className="px-4 py-2.5 text-right">{L("changedCol")}</th><th className="px-4 py-2.5 text-right">{L("totalCol")}</th><th className="px-4 py-2.5 text-right">{L("duration")}</th></tr>
+                <tr><th scope="col" className="px-4 py-2.5">{L("time")}</th><th scope="col" className="px-4 py-2.5">{L("by")}</th><th scope="col" className="px-4 py-2.5 text-right">{L("cameIn")}</th><th scope="col" className="px-4 py-2.5 text-right">{L("changedCol")}</th><th scope="col" className="px-4 py-2.5 text-right">{L("totalCol")}</th><th scope="col" className="px-4 py-2.5 text-right">{L("duration")}</th></tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {syncs.map((s) => (

@@ -148,7 +148,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {d.sla.length === 0 ? <Empty text={D("emptyRange")} /> : (
             <div className="overflow-x-auto">
               <table className="w-full whitespace-nowrap text-sm">
-                <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th className="py-1.5 pr-4">{D("colType")}</th><th className="py-1.5 pr-4 text-right">Avg</th><th className="py-1.5 pr-4 text-right">P90</th><th className="py-1.5 text-right">{D("colPending")}</th></tr></thead>
+                <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th scope="col" className="py-1.5 pr-4">{D("colType")}</th><th scope="col" className="py-1.5 pr-4 text-right">Avg</th><th scope="col" className="py-1.5 pr-4 text-right">P90</th><th scope="col" className="py-1.5 text-right">{D("colPending")}</th></tr></thead>
                 <tbody className="divide-y divide-gray-50">
                   {d.sla.map((s) => (
                     <tr key={s.name} className="hover:bg-gray-50/60">
@@ -214,7 +214,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         {d.bottleneck.length === 0 ? <div className="flex h-24 items-center justify-center text-sm text-gray-400">{D("noBottleneck")}</div> : (
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th className="py-1.5 pr-4">{D("colStepHandler")}</th><th className="py-1.5 pr-4 text-right">{D("colPending")}</th><th className="py-1.5 pr-4 text-right">{D("colAvgWait")}</th><th className="py-1.5 pr-4 text-right">P90</th><th className="py-1.5 text-right">{D("colStuckValue")}</th></tr></thead>
+              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th scope="col" className="py-1.5 pr-4">{D("colStepHandler")}</th><th scope="col" className="py-1.5 pr-4 text-right">{D("colPending")}</th><th scope="col" className="py-1.5 pr-4 text-right">{D("colAvgWait")}</th><th scope="col" className="py-1.5 pr-4 text-right">P90</th><th scope="col" className="py-1.5 text-right">{D("colStuckValue")}</th></tr></thead>
               <tbody className="divide-y divide-gray-50">
                 {d.bottleneck.map((b) => (
                   <tr key={b.node} className="hover:bg-gray-50/60">
@@ -237,7 +237,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         {d.deptPerf.length === 0 ? <Empty text={D("emptyRange")} /> : (
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th className="py-1.5 pr-4">{D("colDeptName")}</th><th className="py-1.5 pr-4 text-right">{D("colCount")}</th><th className="py-1.5 pr-4 text-right">{D("colApproved")}</th><th className="py-1.5 pr-4 text-right">{D("colRejWd")}</th><th className="py-1.5 text-right">{D("colAvgTime")}</th></tr></thead>
+              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th scope="col" className="py-1.5 pr-4">{D("colDeptName")}</th><th scope="col" className="py-1.5 pr-4 text-right">{D("colCount")}</th><th scope="col" className="py-1.5 pr-4 text-right">{D("colApproved")}</th><th scope="col" className="py-1.5 pr-4 text-right">{D("colRejWd")}</th><th scope="col" className="py-1.5 text-right">{D("colAvgTime")}</th></tr></thead>
               <tbody className="divide-y divide-gray-50">
                 {d.deptPerf.map((x) => { const apr = x.n ? Math.round((x.approved / x.n) * 100) : 0; const rej = x.n ? Math.round((x.rejected / x.n) * 100) : 0; return (
                   <tr key={x.dept} className="hover:bg-gray-50/60">
@@ -259,7 +259,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         {d.recent.length === 0 ? <Empty text={D("emptyRange")} /> : (
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th className="py-1.5 pr-4">{D("colNo")}</th><th className="py-1.5 pr-4">{D("colForm")}</th><th className="py-1.5 pr-4">{D("colApplicant")}</th><th className="py-1.5 pr-4">{D("colDept")}</th><th className="py-1.5 pr-4">{D("colDate")}</th><th className="py-1.5">{D("colStatus")}</th></tr></thead>
+              <thead className="text-left text-[11px] uppercase tracking-wide text-gray-400"><tr><th scope="col" className="py-1.5 pr-4">{D("colNo")}</th><th scope="col" className="py-1.5 pr-4">{D("colForm")}</th><th scope="col" className="py-1.5 pr-4">{D("colApplicant")}</th><th scope="col" className="py-1.5 pr-4">{D("colDept")}</th><th scope="col" className="py-1.5 pr-4">{D("colDate")}</th><th scope="col" className="py-1.5">{D("colStatus")}</th></tr></thead>
               <tbody className="divide-y divide-gray-50">
                 {d.recent.map((r) => { const m = sMeta(r.status, locale); return (
                   <tr key={r.oa_key} className="hover:bg-gray-50/60">

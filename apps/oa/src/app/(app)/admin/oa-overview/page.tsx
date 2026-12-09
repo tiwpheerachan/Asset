@@ -78,7 +78,7 @@ export default async function OaOverviewPage() {
       <SectionCard title="เอกสารล่าสุด">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs text-gray-400"><tr><th className="py-1 pr-3">เลขที่</th><th className="py-1 pr-3">ฟอร์ม</th><th className="py-1 pr-3">ผู้ยื่น</th><th className="py-1 pr-3">วันที่</th><th className="py-1">สถานะ</th></tr></thead>
+            <thead className="text-left text-xs text-gray-400"><tr><th scope="col" className="py-1 pr-3">เลขที่</th><th scope="col" className="py-1 pr-3">ฟอร์ม</th><th scope="col" className="py-1 pr-3">ผู้ยื่น</th><th scope="col" className="py-1 pr-3">วันที่</th><th scope="col" className="py-1">สถานะ</th></tr></thead>
             <tbody className="divide-y divide-gray-50">
               {recentDocs.map((d) => (
                 <tr key={d.oa_key}>

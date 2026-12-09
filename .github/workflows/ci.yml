@@ -1,0 +1,66 @@
+# ตรวจทุก PR และทุก push เข้า main — ให้เห็นก่อนกด merge ว่าโค้ดพังหรือเปล่า
+#   1) typecheck ทั้ง OA และ Asset
+#   2) รันเทสต์ของ OA กับ Postgres จริง (service container)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Typecheck OA
+        run: npx tsc --noEmit -p apps/oa/tsconfig.json
+      - name: Typecheck Asset
+        run: npx tsc --noEmit -p apps/asset/tsconfig.json
+
+  test-oa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: approve_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # ค่าเฉพาะ container ทดสอบชั่วคราวนี้เท่านั้น ไม่ใช่รหัสของระบบจริง
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/approve_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build test bundle
+        working-directory: apps/oa
+        run: npx tsc -p tsconfig.test.json
+      - name: Run OA tests
+        working-directory: apps/oa
+        run: node --require ./tests/bootstrap.cjs --test tests/

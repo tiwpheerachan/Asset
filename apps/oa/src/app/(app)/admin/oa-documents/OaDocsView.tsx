@@ -236,9 +236,9 @@ export default function OaDocsView({ ready, total, forms, depts = [], initial = 
           <table className="w-full whitespace-nowrap text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-500">
               <tr>
-                <th className="px-3 py-2">{L("colNoForm")}</th><th className="px-3 py-2">{L("colApplicant")}</th><th className="px-3 py-2">{L("colDept")}</th>
-                <th className="px-3 py-2">{L("colTopic")}</th><th className="px-3 py-2">{L("colSubmit")}</th><th className="px-3 py-2">{L("colDone")}</th>
-                <th className="px-3 py-2 text-right">{L("colAmount")}</th><th className="px-3 py-2">{L("colFiles")}</th><th className="px-3 py-2">{L("colStatus")}</th>
+                <th scope="col" className="px-3 py-2">{L("colNoForm")}</th><th scope="col" className="px-3 py-2">{L("colApplicant")}</th><th scope="col" className="px-3 py-2">{L("colDept")}</th>
+                <th scope="col" className="px-3 py-2">{L("colTopic")}</th><th scope="col" className="px-3 py-2">{L("colSubmit")}</th><th scope="col" className="px-3 py-2">{L("colDone")}</th>
+                <th scope="col" className="px-3 py-2 text-right">{L("colAmount")}</th><th scope="col" className="px-3 py-2">{L("colFiles")}</th><th scope="col" className="px-3 py-2">{L("colStatus")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">

@@ -229,7 +229,7 @@ describe("สำรองข้อมูล", () => {
 
     const base = process.env.TEST_DATABASE_URL || "postgresql://localhost:5432/approve_test";
     const schema = `restore_${process.pid}`;
-    const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
+    const env = { ...process.env, PGOPTIONS: `-c search_path=${schema},public` };
     const psql = (args, opts = {}) =>
       execFileSync("psql", ["-q", "-v", "ON_ERROR_STOP=1", "-d", base, ...args], {
         encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts,
