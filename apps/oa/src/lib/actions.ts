@@ -2326,14 +2326,14 @@ export async function syncManagersAction(): Promise<{ ok?: string; error?: strin
   if (!r.ok) return { error: r.error };
   const s = r.stats;
   if (r.noLeaderField) {
-    return { error: "Lark ไม่ส่งข้อมูลหัวหน้ามา — แอป Lark ยังไม่ได้รับสิทธิ์อ่านข้อมูลหัวหน้า/องค์กรของพนักงาน (ให้แอดมิน Lark เปิดสิทธิ์แล้วกดใหม่)" };
+    return { error: "Lark/Feishu ไม่ส่งข้อมูลหัวหน้ามา — แอปยังไม่ได้รับสิทธิ์อ่านข้อมูลหัวหน้า/องค์กรของพนักงาน (ให้แอดมิน Feishu เปิดสิทธิ์และ publish แอปใหม่ แล้วกดอีกครั้ง)" };
   }
   return {
     ok:
       `เช็ก ${s.checked} คน · มีหัวหน้าใน Lark ${s.withLeader} · เปลี่ยน ${s.changed}` +
       (s.leaderMissing ? ` · หัวหน้ายังไม่มีบัญชีในระบบ ${s.leaderMissing}` : "") +
       (s.manual ? ` · ข้ามที่ตั้งเอง ${s.manual}` : "") +
-      (s.unlinked ? ` · ยังจับคู่บัญชี Lark ไม่ได้ ${s.unlinked}` : ""),
+      (s.unlinked ? ` · หาบัญชีใน Lark/Feishu จากอีเมลไม่เจอ ${s.unlinked}` : ""),
   };
 }
 
