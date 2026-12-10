@@ -2317,6 +2317,40 @@ export async function setUserManagerAction(form: FormData): Promise<void> {
   redirect(`${back}?ok=mgr`);
 }
 
+/**
+ * ตั้ง "แผนก" ของผู้ใช้ด้วยมือ หรือคืนให้ใช้ข้อมูลจาก Lark/Feishu — กติกาเดียวกับหัวหน้า
+ *   mode=manual → บันทึก department_id และล็อกเป็น MANUAL
+ *   mode=lark   → ปลดล็อก แล้วดึงทันทีถ้าตั้งค่าไว้
+ */
+export async function setUserDepartmentAction(form: FormData): Promise<void> {
+  await requireSuperAdmin();
+  const id = Number(form.get("user_id"));
+  if (!Number.isInteger(id) || id <= 0) redirect("/admin/users?err=bad");
+  const back = `/admin/users/${id}`;
+
+  if (String(form.get("mode") ?? "") === "lark") {
+    await db.prepare("UPDATE users SET department_source = '' WHERE id = ?").run(id);
+    const { syncManagersFromLark } = await import("./manager-sync-run");
+    const r = await syncManagersFromLark();
+    revalidatePath(back);
+    revalidatePath("/admin/users");
+    redirect(`${back}?ok=${r.ok && r.dept?.ok ? "deptlark" : "deptunlock"}`);
+  }
+
+  const raw = String(form.get("department_id") ?? "").trim();
+  const deptId = raw === "" ? null : Number(raw);
+  if (deptId !== null) {
+    if (!Number.isInteger(deptId) || deptId <= 0) redirect(`${back}?err=dept`);
+    const d = await db.prepare("SELECT id FROM departments WHERE id = ? AND active = 1").get(deptId);
+    if (!d) redirect(`${back}?err=dept`);
+  }
+
+  await db.prepare("UPDATE users SET department_id = ?, department_source = 'MANUAL' WHERE id = ?").run(deptId, id);
+  revalidatePath(back);
+  revalidatePath("/admin/users");
+  redirect(`${back}?ok=dept`);
+}
+
 /** ปุ่ม "ดึงหัวหน้าจาก Lark" ในหน้าผู้ใช้ — คืนผลให้หน้าจอแสดง */
 export async function syncManagersAction(): Promise<{ ok?: string; error?: string }> {
   await requireSuperAdmin();
@@ -2326,15 +2360,29 @@ export async function syncManagersAction(): Promise<{ ok?: string; error?: strin
   if (!r.ok) return { error: r.error };
   const s = r.stats;
   if (r.noLeaderField) {
-    return { error: "Lark/Feishu ไม่ส่งข้อมูลหัวหน้ามา — แอปยังไม่ได้รับสิทธิ์อ่านข้อมูลหัวหน้า/องค์กรของพนักงาน (ให้แอดมิน Feishu เปิดสิทธิ์และ publish แอปใหม่ แล้วกดอีกครั้ง)" };
+    return { error: "Lark/Feishu ไม่ส่งข้อมูลหัวหน้ามา — แอปยังไม่ได้รับสิทธิ์อ่านข้อมูลหัวหน้า/องค์กรของพนักงาน (ให้แอดมิน Feishu เปิดสิทธิ์และ publish แอปใหม่ แล้วกดอีกครั้ง)" + deptSummary(r.dept) };
   }
   return {
     ok:
       `เช็ก ${s.checked} คน · มีหัวหน้าใน Lark ${s.withLeader} · เปลี่ยน ${s.changed}` +
       (s.leaderMissing ? ` · หัวหน้ายังไม่มีบัญชีในระบบ ${s.leaderMissing}` : "") +
       (s.manual ? ` · ข้ามที่ตั้งเอง ${s.manual}` : "") +
-      (s.unlinked ? ` · หาบัญชีใน Lark/Feishu จากอีเมลไม่เจอ ${s.unlinked}` : ""),
+      (s.unlinked ? ` · หาบัญชีใน Lark/Feishu จากอีเมลไม่เจอ ${s.unlinked}` : "") +
+      deptSummary(r.dept),
   };
+}
+
+function deptSummary(d: import("./manager-sync-run").DeptSyncResult | undefined): string {
+  if (!d) return "";
+  if (!d.ok) return ` — แผนก: ดึงไม่สำเร็จ (${d.error})`;
+  if (d.noDeptField) return " — แผนก: แอปยังไม่ได้สิทธิ์อ่านแผนกของพนักงาน";
+  const s = d.stats;
+  return (
+    ` — แผนก: เช็ก ${s.checked} คน · เปลี่ยน ${s.changed}` +
+    (d.created ? ` · สร้างแผนกใหม่ ${d.created}` : "") +
+    (s.unresolved ? ` · อ่านชื่อแผนกไม่ได้ ${s.unresolved}` : "") +
+    (s.manual ? ` · ข้ามที่ตั้งเอง ${s.manual}` : "")
+  );
 }
 
 /**

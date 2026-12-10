@@ -65,6 +65,8 @@ export async function provisionFromClaims(
   const roles = toList(merged.roles);
   const groups = toList(merged.groups);
   const role = cfg.centralRoles ? mapRole(roles, cfg) : null;
+  // แผนกจาก groups ของระบบกลางใช้เฉพาะคนที่ยังไม่มีแหล่งอื่น — ถ้าดึงจาก Lark/Feishu (LARK)
+  // หรือแอดมินตั้งเอง (MANUAL) แล้ว การล็อกอินจะไม่ทับ
   const deptId = cfg.mapGroupsToDepartment ? await matchDepartment(groups) : null;
   const now = new Date().toISOString();
   const snapshot = JSON.stringify({ roles, groups });
@@ -85,7 +87,7 @@ export async function provisionFromClaims(
           SET sso_sub = ?, sso_roles = ?, sso_synced_at = ?,
               name = ?, ${avatar ? "avatar_url = ?," : ""}${email ? "email = ?," : ""}
               ${role ? "role = ?," : ""}
-              ${deptId ? "department_id = ?," : ""}
+              ${deptId ? "department_id = CASE WHEN department_source = '' THEN ? ELSE department_id END," : ""}
               active = 1
         WHERE id = ?`,
     ).run(

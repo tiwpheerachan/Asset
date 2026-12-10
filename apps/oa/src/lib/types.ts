@@ -11,6 +11,8 @@ export type Department = {
   name: string;
   active: number;
   created_at: string;
+  /** open_department_id ใน Lark/Feishu ('' = สร้างในระบบนี้เอง) */
+  lark_dept_id?: string;
 };
 
 export type User = {
@@ -23,6 +25,8 @@ export type User = {
   manager_id: number | null;
   /** ที่มาของ manager_id: '' ยังไม่ตั้ง · LARK ดึงจาก Lark/Feishu · MANUAL แอดมินตั้งเอง (Lark ไม่ทับ) */
   manager_source?: string;
+  /** ที่มาของ department_id: '' ยังไม่ตั้ง · LARK ดึงจาก Lark/Feishu · MANUAL แอดมินตั้งเอง */
+  department_source?: string;
   /** ผู้ตรวจสอบ: เห็นทุกใบเพื่อตรวจย้อนหลัง แต่ไม่ได้สิทธิ์อนุมัติหรือแก้ */
   can_audit: number;
   /** ชื่อแผนกที่ join มาจากตาราง departments — อ่านอย่างเดียว */

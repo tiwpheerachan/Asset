@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/auth";
-import { getUser, getUserActivity, fillMissingAvatarsFromDirectory, listActiveUsers } from "@/lib/queries";
-import { updateUserMenuAccessAction, updateUserDataScopeAction, setUserManagerAction } from "@/lib/actions";
+import { getUser, getUserActivity, fillMissingAvatarsFromDirectory, listActiveUsers, listDepartments } from "@/lib/queries";
+import {
+  updateUserMenuAccessAction, updateUserDataScopeAction, setUserManagerAction, setUserDepartmentAction,
+} from "@/lib/actions";
 import { managerSyncSource } from "@/lib/manager-sync-run";
 import { rolesAreLocal } from "@/lib/sso/config";
 import { PageShell, PageTitle, SectionCard } from "@/components/layout-bits";
@@ -47,6 +49,8 @@ export default async function UserProfilePage({
   const manager = user.manager_id ? people.find((p) => p.id === user.manager_id) ?? null : null;
   const reports = people.filter((p) => p.manager_id === uid);
   const mgrSource = user.manager_source ?? "";
+  const deptSource = user.department_source ?? "";
+  const departments = (await listDepartments()).filter((d) => d.active || d.id === user.department_id);
   const lark = managerSyncSource() !== null;
   const canEdit = rolesAreLocal();
   const explicit = parseMenuAccess(user.menu_access);
@@ -59,6 +63,10 @@ export default async function UserProfilePage({
     : sp.ok === "mgr" ? { tone: "ok", msg: "บันทึกหัวหน้าแล้ว (ตั้งเอง — การดึงจาก Lark จะไม่ทับ)" }
     : sp.ok === "mgrlark" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้หัวหน้าตาม Lark และดึงข้อมูลล่าสุดแล้ว" }
     : sp.ok === "mgrunlock" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้หัวหน้าตาม Lark แล้ว — จะอัปเดตในรอบดึงข้อมูลถัดไป" }
+    : sp.ok === "dept" ? { tone: "ok", msg: "บันทึกแผนกแล้ว (ตั้งเอง — การดึงจาก Lark/Feishu จะไม่ทับ)" }
+    : sp.ok === "deptlark" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้แผนกตาม Lark/Feishu และดึงข้อมูลล่าสุดแล้ว" }
+    : sp.ok === "deptunlock" ? { tone: "ok", msg: "เปลี่ยนกลับมาใช้แผนกตาม Lark/Feishu แล้ว — จะอัปเดตในรอบดึงข้อมูลถัดไป" }
+    : sp.err === "dept" ? { tone: "err", msg: "เลือกแผนกไม่ถูกต้อง (ต้องเป็นแผนกที่ยังใช้งานอยู่)" }
     : sp.err === "mgr" ? { tone: "err", msg: "เลือกหัวหน้าไม่ถูกต้อง (ต้องเป็นผู้ใช้ที่ยังใช้งานอยู่)" }
     : sp.err === "mgrcycle" ? { tone: "err", msg: "ตั้งไม่ได้: คนที่เลือกเป็นลูกน้องของคนนี้อยู่แล้ว สายบังคับบัญชาจะวนเป็นวงกลม" }
     : sp.err === "self" ? { tone: "err", msg: "ปรับสิทธิ์ตัวเองไม่ได้: ต้องคงเมนู “ผู้ใช้และสิทธิ์” ไว้เสมอ" }
@@ -153,6 +161,49 @@ export default async function UserProfilePage({
               ลูกน้องโดยตรง {reports.length} คน
               {reports.length > 0 && `: ${reports.slice(0, 8).map((r) => r.name).join(", ")}${reports.length > 8 ? " …" : ""}`}
             </div>
+          </div>
+        </SectionCard>
+
+        {/* แผนก — ใช้กับขั้นอนุมัติที่จำกัด "ในแผนกเดียวกับผู้ยื่น" และขอบเขตการเห็นแบบทั้งแผนก */}
+        <SectionCard
+          title="แผนก"
+          hint="ใช้กับขั้นอนุมัติแบบ “ตำแหน่งงานในแผนกเดียวกับผู้ยื่น” และสิทธิ์เห็นเอกสารทั้งแผนก"
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className={`text-sm ${user.department ? "font-medium text-text" : "text-muted"}`}>
+                {user.department || "ยังไม่มีแผนก"}
+              </span>
+              <span className="badge bg-surface text-text-soft ring-border-strong">
+                {deptSource === "MANUAL" ? "ตั้งเอง (ล็อกไว้)" : deptSource === "LARK" ? "จาก Lark/Feishu" : "ยังไม่ได้ตั้ง"}
+              </span>
+            </div>
+
+            <form action={setUserDepartmentAction} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="user_id" value={user.id} />
+              <label className="min-w-[16rem] flex-1">
+                <span className="mb-1 block text-[11px] text-muted">ตั้งแผนกเอง</span>
+                <select name="department_id" defaultValue={user.department_id ?? ""} className="bar-field w-full">
+                  <option value="">— ไม่สังกัดแผนก —</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}{d.active ? "" : " (ปิดใช้งาน)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" name="mode" value="manual" className="btn-primary h-10 px-5">บันทึก (ตั้งเอง)</button>
+              {deptSource === "MANUAL" && (
+                <button type="submit" name="mode" value="lark" className="btn-ghost h-10 px-4">
+                  {lark ? "กลับไปใช้ตาม Lark/Feishu" : "ปลดล็อก (ใช้ตาม Lark/Feishu)"}
+                </button>
+              )}
+            </form>
+            {departments.length === 0 && (
+              <div className="text-[11px] text-muted">
+                ยังไม่มีแผนกในระบบ — เมื่อดึงข้อมูลจาก Lark/Feishu ระบบจะสร้างแผนกให้อัตโนมัติ
+              </div>
+            )}
           </div>
         </SectionCard>
 
