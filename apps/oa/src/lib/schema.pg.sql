@@ -667,3 +667,9 @@ ALTER TABLE flow_nodes ADD COLUMN IF NOT EXISTS cond_json TEXT NOT NULL DEFAULT 
 --   LARK   = ดึงจากสายบังคับบัญชาใน Lark/Feishu (ระบบดึงซ้ำอัตโนมัติ)
 --   MANUAL = แอดมินตั้งเองในหน้าผู้ใช้ — การดึงจาก Lark จะไม่ทับ
 ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_source TEXT NOT NULL DEFAULT '';
+
+-- ที่มาของแผนก (users.department_id) — กติกาเดียวกับ manager_source
+--   '' = ยังไม่เคยตั้ง (SSO จับคู่จาก groups ได้) · LARK = ดึงจาก Lark/Feishu · MANUAL = แอดมินตั้งเอง
+ALTER TABLE users ADD COLUMN IF NOT EXISTS department_source TEXT NOT NULL DEFAULT '';
+-- open_department_id ของแผนกนี้ใน Lark/Feishu ('' = แผนกที่สร้างในระบบนี้เอง)
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS lark_dept_id TEXT NOT NULL DEFAULT '';
