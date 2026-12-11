@@ -175,7 +175,7 @@ function notifyText(
 }
 
 /** ยิง DM ผ่าน /api/notify/lark ของระบบกลาง (to_type=email) */
-async function sendViaCentral(email: string, text: string): Promise<void> {
+export async function sendViaCentral(email: string, text: string): Promise<void> {
   const { base, key } = centralNotify();
   const res = await fetch(`${base}/api/notify/lark`, {
     method: "POST",
@@ -341,7 +341,23 @@ export async function flush(limit = 30): Promise<{ sent: number; failed: number 
     }
   }
 
+  await watchDelivery(sent, failed);
   return { sent, failed };
+}
+
+/**
+ * ส่งแจ้งเตือนไม่ออกเลยทั้งรอบ (พลาดตั้งแต่ 3 ฉบับขึ้นไปและไม่สำเร็จสักฉบับ) = ช่องทางน่าจะล่ม
+ * พลาดบางคนแต่คนอื่นได้ปกติ = ปัญหารายคน (เช่นไม่มีบัญชี Lark) ไม่ใช่เรื่องที่ต้องปลุกแอดมิน
+ * import ตอนเรียก เพราะ system-alert ก็ import โมดูลนี้ (ใช้ sendViaCentral)
+ */
+async function watchDelivery(sent: number, failed: number) {
+  const alert = await import("../system-alert");
+  if (sent > 0) return alert.reportOk("notify");
+  if (failed < 3) return;
+  const last = (await db
+    .prepare("SELECT error FROM notifications WHERE error <> '' ORDER BY id DESC LIMIT 1")
+    .get()) as { error: string } | undefined;
+  await alert.reportFailure("notify", `ส่งไม่สำเร็จ ${failed} ฉบับในรอบเดียว · ${last?.error ?? ""}`);
 }
 
 /** เรียกท้าย action — ไม่ await ผลลัพธ์ และไม่ปล่อย error ออกมา */

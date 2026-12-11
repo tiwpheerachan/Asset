@@ -21,7 +21,7 @@ services:
     rootDir: .
     buildCommand: npm ci && npm run build -w apps/oa
     startCommand: npm run start -w apps/oa
-    healthCheckPath: /login
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "20"

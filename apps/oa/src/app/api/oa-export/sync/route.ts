@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { syncOa, oaExportReady } from "@/lib/oa-export/sync";
+import { reportFailure, reportOk } from "@/lib/system-alert";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -25,8 +26,10 @@ async function run(req: Request) {
     // ตัวตั้งเวลา (GitHub Actions) รอได้ 5 นาที — หยุดที่ ~3 นาทีแล้วตอบกลับ งานค้างรอบหน้าดึงต่อเอง
     // (รอบแรกหลังว่างนานอาจมีค้างหลายหมื่นใบ ถ้าไม่จำกัดจะ timeout ทุกรอบ)
     const r = await syncOa({ maxPages: 400, budgetMs: 180_000, source: "cron" });
+    await reportOk("oa-sync");
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
+    await reportFailure("oa-sync", e);
     return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 500 });
   }
 }
