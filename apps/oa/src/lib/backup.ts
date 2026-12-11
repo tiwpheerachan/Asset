@@ -300,6 +300,9 @@ export function startBackupScheduler() {
       const st = await backupStatus();
       if (!st.overdue) return;
       const r = await runBackup("AUTO");
+      const alert = await import("./system-alert");
+      if (r.ok) await alert.reportOk("backup");
+      else await alert.reportFailure("backup", r.error);
       console.log(
         r.ok
           ? `[backup] สำรองข้อมูลแล้ว ${r.filename} (${(r.size / 1048576).toFixed(1)} MB, ไฟล์แนบใหม่ ${r.filesAdded})`
@@ -307,6 +310,7 @@ export function startBackupScheduler() {
       );
     } catch (e) {
       console.error("[backup] ตัวตั้งเวลาผิดพลาด", e);
+      await import("./system-alert").then((m) => m.reportFailure("backup", e)).catch(() => {});
     }
   };
 

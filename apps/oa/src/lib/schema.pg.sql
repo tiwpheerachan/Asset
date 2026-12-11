@@ -673,3 +673,17 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_source TEXT NOT NULL DEFAULT 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS department_source TEXT NOT NULL DEFAULT '';
 -- open_department_id ของแผนกนี้ใน Lark/Feishu ('' = แผนกที่สร้างในระบบนี้เอง)
 ALTER TABLE departments ADD COLUMN IF NOT EXISTS lark_dept_id TEXT NOT NULL DEFAULT '';
+
+-- ---------- แจ้งเตือนแอดมินเมื่องานเบื้องหลังล้มเหลว ----------
+-- หนึ่งแถวต่อแหล่ง (backup / manager-sync / oa-sync / notify / reminder)
+-- ใช้กันแจ้งรัว: แจ้งครั้งแรกที่พัง · ยังพังอยู่แจ้งซ้ำวันละครั้ง · กลับมาปกติแจ้งว่าหายแล้ว
+CREATE TABLE IF NOT EXISTS system_alerts (
+  source          TEXT PRIMARY KEY,
+  status          TEXT NOT NULL DEFAULT 'OK' CHECK (status IN ('OK','FAILING')),
+  message         TEXT NOT NULL DEFAULT '',
+  fail_count      INTEGER NOT NULL DEFAULT 0,
+  first_failed_at TEXT,
+  last_failed_at  TEXT,
+  notified_at     TEXT,
+  resolved_at     TEXT
+);

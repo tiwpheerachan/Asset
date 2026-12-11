@@ -306,6 +306,7 @@ export function startReminderScheduler() {
     try {
       const r = await sweep();
       const c = await sweepClearing();
+      await import("./system-alert").then((m) => m.reportOk("reminder")).catch(() => {});
       if (c.notified) console.log(`[reminder] ทวงเคลียร์ OA ${c.notified} รายการ`);
       if (r.reminded || r.escalated || c.notified) {
         if (r.reminded || r.escalated) {
@@ -318,6 +319,7 @@ export function startReminderScheduler() {
       }
     } catch (e) {
       console.error("[reminder] ตรวจงานค้างผิดพลาด", e);
+      await import("./system-alert").then((m) => m.reportFailure("reminder", e)).catch(() => {});
     }
   };
 

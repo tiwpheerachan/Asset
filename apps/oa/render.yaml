@@ -9,7 +9,7 @@ services:
     region: singapore          # ให้ตรงกับ central-login
     plan: starter              # ต้องมี disk → ใช้แพ็กเกจเสียเงิน
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /login
+    healthCheckPath: /api/health
     autoDeploy: true
 
     # ดิสก์ถาวร — เก็บไฟล์แนบ/ลายเซ็น + ไฟล์สำรอง

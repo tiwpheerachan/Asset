@@ -113,6 +113,9 @@ export function startManagerSyncScheduler() {
       const last = await lastManagerSync();
       if (last && Date.now() - Date.parse(last.at) < 24 * 3600_000) return;
       const r = await syncManagersFromLark();
+      const alert = await import("./system-alert");
+      if (r.ok) await alert.reportOk("manager-sync");
+      else await alert.reportFailure("manager-sync", r.error);
       console.log(
         r.ok
           ? `[manager-sync] เช็ก ${r.stats.checked} คน · เปลี่ยน ${r.stats.changed} · หัวหน้ายังไม่มีบัญชี ${r.stats.leaderMissing}`
@@ -120,6 +123,7 @@ export function startManagerSyncScheduler() {
       );
     } catch (e) {
       console.error("[manager-sync] ตัวตั้งเวลาผิดพลาด", e);
+      await import("./system-alert").then((m) => m.reportFailure("manager-sync", e)).catch(() => {});
     }
   };
   g.__managerSyncTimer = setInterval(tick, 3600_000);
