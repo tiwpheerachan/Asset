@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "./db";
 import { getFlowNodes, listActiveUsers } from "./queries";
 import { resolveFlow, type FlowStep } from "./flow";
+import { withBudgetFlag } from "./budget";
 import { JOB_ROLE_LABEL, STAGE_LABEL, type JobRole, type Stage, type User } from "./types";
 import type { FormValues } from "./form";
 
@@ -21,8 +22,10 @@ export async function buildFlow(
   requester: User,
 ): Promise<string | null> {
   const nodes = getFlowNodes(templateId);
+  // เติมช่องสมมุติ "เกินงบแผนก" ให้เงื่อนไขของขั้นอนุมัติใช้ได้ (ไม่ได้เก็บลงคำขอ)
+  const flowData = await withBudgetFlag(requestId, templateId, requester.department_id ?? null, data);
   const { steps, missing, missingManager, missingPick } = resolveFlow({
-    nodes: await nodes, users: await listActiveUsers(), data, requester, stage,
+    nodes: await nodes, users: await listActiveUsers(), data: flowData, requester, stage,
   });
 
   if (missing.length > 0) {

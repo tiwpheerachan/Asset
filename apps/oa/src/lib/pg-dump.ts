@@ -19,6 +19,7 @@ import { db } from "./pg";
 const TABLES = [
   "departments",
   "users",
+  "department_budgets",
   "form_categories",
   "form_templates",
   "form_fields",
@@ -42,7 +43,7 @@ const TABLES = [
 ] as const;
 
 /** ตารางที่ไม่มีคอลัมน์ id จึงไม่มีลำดับเลขให้ตั้งค่าต่อ */
-const NO_IDENTITY = new Set(["app_meta", "sessions"]);
+const NO_IDENTITY = new Set(["app_meta", "sessions", "department_budgets"]);
 
 /** บรรทัดปิดท้าย — ใช้ยืนยันว่าไฟล์เขียนจบจริง ไม่ได้ขาดกลางทาง */
 export const DUMP_END = "-- จบสมบูรณ์";

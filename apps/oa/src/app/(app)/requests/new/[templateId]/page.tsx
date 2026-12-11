@@ -1,3 +1,4 @@
+import { budgetView } from "@/lib/budget";
 import CopyLink from "@/components/CopyLink";
 import TemplateIcon from "@/components/TemplateIcon";
 import { IconArchive, IconChevronLeft } from "@/components/icons";
@@ -123,6 +124,7 @@ export default async function NewRequestPage({
           users={users}
           refs={(await listReferenceable(user))}
           requester={user}
+          budget={await budgetView({ templateId: template.id, deptId: user.department_id ?? null })}
         />
       </div>
     </PageShell>

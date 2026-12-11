@@ -1103,6 +1103,8 @@ export async function saveTemplateAction(
   const sort_order = Number(form.get("sort_order") ?? 0) || 0;
   const doc_prefix = String(form.get("doc_prefix") ?? "")
     .replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
+  // ช่องติ๊กที่ไม่ได้ติ๊กจะไม่ถูกส่งมาเลย — ฟอร์มตั้งค่ามีช่องนี้เสมอ จึงอ่านว่า "ไม่ส่ง = ไม่นับ" ได้
+  const budget_tracked = form.get("budget_tracked") === "1" ? 1 : 0;
 
   if (!code) return { error: "กรุณากรอกรหัสแม่แบบ (ภาษาอังกฤษ)" };
   if (!name) return { error: "กรุณากรอกชื่อแม่แบบ" };
@@ -1115,9 +1117,9 @@ export async function saveTemplateAction(
          เป็นค่าเริ่มต้นทุกครั้งที่มีคนกดบันทึกชื่อฟอร์ม โดยไม่มีใครรู้ */
       await db.prepare(
         `UPDATE form_templates SET code=?, name=?, category_id=?, icon=?, color=?, description=?,
-                                   sort_order=?, doc_prefix=?, updated_at=utc_now_text()
+                                   sort_order=?, doc_prefix=?, budget_tracked=?, updated_at=utc_now_text()
           WHERE id=?`,
-      ).run(code, name, category_id, icon, color, description, sort_order, doc_prefix, id);
+      ).run(code, name, category_id, icon, color, description, sort_order, doc_prefix, budget_tracked, id);
     } else {
       const info = (await db
         .prepare(

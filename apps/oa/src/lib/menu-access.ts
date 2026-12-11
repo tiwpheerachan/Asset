@@ -11,7 +11,7 @@
 export type MenuKey =
   | "dashboard" | "submit" | "awaiting" | "myRequests"
   | "center" | "table" | "pending"
-  | "company" | "users" | "forms" | "analytics"
+  | "company" | "users" | "forms" | "analytics" | "budgets"
   | "reminders" | "api" | "oaOverview" | "oaDocuments" | "oaHistory"
   | "accounting" | "feishu" | "backup" | "sso";
 
@@ -42,6 +42,7 @@ export const MENU_CATALOG: MenuDef[] = [
   { key: "users",      group: "admin",    href: "/admin/users",       label: ["ผู้ใช้และสิทธิ์", "Users & roles", "用户与权限"],   adminOnly: true },
   { key: "forms",      group: "admin",    href: "/admin/forms",       label: ["แม่แบบฟอร์ม", "Form templates", "表单模板"],       adminOnly: true },
   { key: "analytics",  group: "admin",    href: "/admin/analytics",   label: ["วิเคราะห์ประสิทธิภาพ", "Analytics", "效能分析"],     adminOnly: true },
+  { key: "budgets",    group: "admin",    href: "/admin/budgets",     label: ["งบประมาณแผนก", "Department budgets", "部门预算"],   adminOnly: true },
   // ระบบและการเชื่อมต่อ
   { key: "reminders",  group: "system",   href: "/admin/reminders",   label: ["เตือนงานค้าง", "Reminders", "逾期提醒"],            adminOnly: true },
   { key: "api",        group: "system",   href: "/admin/api",         label: ["เชื่อมต่อระบบภายนอก", "API & webhook", "外部连接"], adminOnly: true },

@@ -273,7 +273,8 @@ function NodeForm({
         <input type="hidden" name="stage" value={node?.stage ?? "FINAL"} />
       </div>
 
-      <ConditionBuilder fields={fields} initial={node ? nodeConditions(node) : []} />
+      <ConditionBuilder fields={fields} initial={node ? nodeConditions(node) : []}
+                        budgetTracked={Boolean(template.budget_tracked)} />
 
     </form>
       {node && <MemberEditor template={template} node={node} users={users} compact={false} />}

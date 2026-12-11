@@ -83,7 +83,8 @@ describe("ช่องทางแจ้งเตือน", () => {
     const { u, req } = await seed();
     const n = loadNotify();
     assert.deepEqual(n.activeChannels(), []);
-    n.enqueue(req, u.id, "APPROVAL_REQUEST", {});
+    // ต้องรอให้เขียนเสร็จก่อนนับ — เดิมไม่ได้ await ทำให้เทสต์นี้ผ่านบ้างไม่ผ่านบ้างตามจังหวะ
+    await n.enqueue(req, u.id, "APPROVAL_REQUEST", {});
     assert.equal((await channelsOf(req)).length, 1);
   });
 });

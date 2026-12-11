@@ -7,7 +7,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
   IconBuilding, IconChart, IconChevron,
   IconCheckCircle, IconClock, IconDownload, IconForm, IconHome, IconInbox,
-  IconTypeTable, IconLink,
+  IconTypeTable, IconTypeMoney, IconLink,
   IconSend, IconSettings, IconShield, IconUsers,
 } from "@/components/icons";
 import { useT, useI18n } from "@/components/I18nProvider";
@@ -119,6 +119,7 @@ export default function Sidebar({
         { key: "users", href: "/admin/users", label: t("users.nav"), icon: IconUsers, accent: "accent-violet", match: startsWith("/admin/users") },
         { key: "forms", href: "/admin/forms", label: t("nav.forms"), icon: IconForm, accent: "accent-sky", match: startsWith("/admin/forms") },
         { key: "analytics", href: "/admin/analytics", label: t("analytics.title"), icon: IconChart, accent: "accent-emerald", match: startsWith("/admin/analytics") },
+        { key: "budgets", href: "/admin/budgets", label: t("budget.title"), icon: IconTypeMoney, accent: "accent-teal", match: startsWith("/admin/budgets") },
       ],
     },
     {

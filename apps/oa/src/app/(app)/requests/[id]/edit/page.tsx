@@ -1,3 +1,4 @@
+import { budgetView } from "@/lib/budget";
 import TemplateGlyph from "@/components/TemplateGlyph";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -67,6 +68,11 @@ export default async function EditRequestPage({
         requester={requester}
         request={req}
         files={(await getAttachments(req.id))}
+        budget={await budgetView({
+          templateId: template.id,
+          deptId: req.department_id ?? requester.department_id ?? null,
+          requestId: req.id,
+        })}
       />
     </div>
     </PageShell>
