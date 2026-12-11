@@ -11,7 +11,9 @@ import { FormMessage, SubmitButton } from "@/components/ui";
 import { useT } from "@/components/I18nProvider";
 import FieldInput, { type CellFile } from "@/components/FieldInput";
 import FlowPreview from "@/components/FlowPreview";
-import { hasPrelim, PICK_KEY, pickNodes, picksOf, resolveFlow } from "@/lib/flow";
+import { BUDGET_OVER_KEY, hasPrelim, PICK_KEY, pickNodes, picksOf, resolveFlow } from "@/lib/flow";
+import BudgetBox from "@/components/BudgetBox";
+import { overBudgetBy, type BudgetView } from "@/lib/budget-calc";
 import PickApprovers from "@/components/PickApprovers";
 import { blocksSubmit, checkLeadTime, needsUrgentReason } from "@/lib/leadtime";
 import { todayLocal } from "@/lib/format";
@@ -38,6 +40,7 @@ export default function RequestForm({
   request,
   files = [],
   prefill,
+  budget = null,
 }: {
   template: FormTemplate;
   avatars?: Record<number, string>;
@@ -52,6 +55,8 @@ export default function RequestForm({
   files?: CellFile[];
   /** ค่าตั้งต้นของฟอร์มใหม่ (คัดลอกจากคำขอเดิม) — ใช้เมื่อไม่ได้แก้คำขอที่มีอยู่ */
   prefill?: FormValues;
+  /** งบแผนก (ไม่รวมยอดของใบนี้) — null = ฟอร์มนี้ไม่นับงบหรือแผนกไม่ได้ตั้งงบ */
+  budget?: BudgetView | null;
 }) {
   const t = useT();
   const editing = Boolean(request);
@@ -187,17 +192,27 @@ export default function RequestForm({
     return () => clearTimeout(timer);
   }, [values]);
 
+  /* ยอดของใบนี้เทียบงบแผนก — เติมช่องสมมุติ "เกินงบแผนก" ให้ตัวอย่างสายอนุมัติตรงกับที่
+     เซิร์ฟเวอร์จะสร้างจริงตอนส่ง (เซิร์ฟเวอร์คิดใหม่เองอีกรอบ ตรงนี้แค่แสดงผล) */
+  const amountField = fields.find((f) => f.field_role === "AMOUNT");
+  const amount = amountField ? Number(String(values[amountField.field_key] ?? "").replace(/,/g, "")) || 0 : null;
+  const flowValues = useMemo(
+    () => (budget ? { ...values, [BUDGET_OVER_KEY]: overBudgetBy(budget, amount) !== null ? "1" : "0" } : values),
+    [values, budget, amount],
+  );
+
+  // ระดับ (ขั้นต้น/จริง) ตัดสินจากค่าในฟอร์มอย่างเดียว ให้ตรงกับเซิร์ฟเวอร์ — เงื่อนไขงบมีผลกับขั้นในสายเท่านั้น
   const prelim = hasPrelim(nodes, values);
   const preview = useMemo(
     () =>
       resolveFlow({
         nodes,
         users,
-        data: values,
+        data: flowValues,
         requester,
         stage: prelim ? "PRELIM" : "FINAL",
       }),
-    [nodes, users, values, requester, prelim],
+    [nodes, users, flowValues, requester, prelim],
   );
 
   return (
@@ -313,8 +328,9 @@ export default function RequestForm({
             การตรึงไว้จึงทำให้ส่วนล่างของมันไม่มีทางเลื่อนขึ้นมาให้เห็นได้เลย
             และภาพที่ไหลตามตลอดเวลาก็ดึงสายตาออกจากช่องที่กำลังกรอกอยู่ */}
         <div className="min-w-0 space-y-4">
+          {budget && <BudgetBox view={budget} amount={amount} />}
           <PickApprovers
-            nodes={pickNodes(nodes, values, prelim ? "PRELIM" : "FINAL")}
+            nodes={pickNodes(nodes, flowValues, prelim ? "PRELIM" : "FINAL")}
             users={users}
             requesterId={requester.id}
             picks={picksOf(values)}

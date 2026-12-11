@@ -83,6 +83,15 @@ export default function SettingsSection({
         </div>
       </div>
 
+      <label className="flex items-start gap-3 rounded-xl bg-surface-2 p-3 ring-1 ring-border">
+        <input type="checkbox" name="budget_tracked" value="1" className="mt-0.5 h-4 w-4"
+               defaultChecked={Boolean(template.budget_tracked)} />
+        <span>
+          <span className="block text-sm font-medium">{t("budget.tracked")}</span>
+          <span className="mt-0.5 block text-xs text-muted">{t("budget.trackedHint")}</span>
+        </span>
+      </label>
+
       <div>
         <div className="label">{t("admin.forms.icon")}</div>
         <IconPicker code={template.code} value={template.icon} color={template.color} />

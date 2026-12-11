@@ -38,6 +38,8 @@ import AccountingCard from "@/components/AccountingCard";
 import { PageShell } from "@/components/layout-bits";
 import { visibleFields } from "@/lib/visibility";
 import DrawdownCard from "@/components/DrawdownCard";
+import BudgetBox from "@/components/BudgetBox";
+import { budgetView } from "@/lib/budget";
 import {
   CommentBox,
   DecidePanel,
@@ -88,6 +90,15 @@ export default async function RequestDetailPage({
   const referencing = await listReferencing(user, req.id);
   // ใบนี้เป็นใบหลักของใครหรือเปล่า — มีใบลูกอ้างถึงก็ถือว่าใช่ ต้องสรุปยอดเบิกให้ดู
   const draw = await (await referencing.length > 0 ? drawdownFor(req.id) : null);
+  // งบแผนกให้ผู้อนุมัติเห็นก่อนตัดสินใจ — เฉพาะใบที่ยังกินงบอยู่ (รอ/อนุมัติแล้ว) ไม่รวมยอดของใบนี้เอง
+  const budget = ["PENDING", "PRELIM_APPROVED", "APPROVED"].includes(req.status)
+    ? await budgetView({
+        templateId: req.template_id,
+        deptId: req.department_id ?? req.requester_department_id ?? null,
+        requestId: req.id,
+        submittedAt: req.submitted_at,
+      })
+    : null;
 
   const isOwner = req.requester_id === user.id || user.role === "ADMIN";
   const curApprovers =
@@ -355,6 +366,7 @@ export default async function RequestDetailPage({
           )}
 
           {draw && <DrawdownCard d={draw} />}
+          {budget && <BudgetBox view={budget} amount={req.amount} />}
 
           {/* ความคืบหน้าฝั่งบัญชี — วางเหนือเรื่องเคลียร์ OA เพราะเป็นคำถามเดียวกัน
               คือ "อนุมัติแล้วเรื่องเดินไปถึงไหน" ซึ่งเป็นสิ่งที่คนยื่นถามบ่อยที่สุด */}
