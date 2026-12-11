@@ -673,3 +673,28 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_source TEXT NOT NULL DEFAULT 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS department_source TEXT NOT NULL DEFAULT '';
 -- open_department_id ของแผนกนี้ใน Lark/Feishu ('' = แผนกที่สร้างในระบบนี้เอง)
 ALTER TABLE departments ADD COLUMN IF NOT EXISTS lark_dept_id TEXT NOT NULL DEFAULT '';
+
+-- ---------- งบประมาณรายแผนก (รายปี · ปีปฏิทินตามเวลาไทย) ----------
+-- ฟอร์มนี้นับยอดเข้างบแผนกไหม — แอดมินเลือกเองรายฟอร์ม เพราะบางฟอร์มไม่ใช่ค่าใช้จ่ายจริง
+-- (เช่น ใบลดหนี้ เทรดเทอม) ถ้านับทุกฟอร์มที่มียอดเงิน งบจะถูกกินด้วยยอดที่ไม่ใช่การจ่ายเงิน
+ALTER TABLE form_templates ADD COLUMN IF NOT EXISTS budget_tracked INTEGER NOT NULL DEFAULT 0;
+
+-- แผนกที่คำขอนี้ตัดงบ — บันทึกไว้ตอนยื่น ไม่ใช้แผนกปัจจุบันของผู้ยื่น
+-- เพราะถ้าพนักงานย้ายแผนก ยอดที่ใช้ไปแล้วต้องอยู่กับแผนกเดิม ไม่ย้ายตามคน
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id);
+CREATE INDEX IF NOT EXISTS idx_req_dept ON requests(department_id);
+-- คำขอที่ยื่นไปก่อนมีคอลัมน์นี้ — ใช้แผนกปัจจุบันของผู้ยื่นแทน (รันซ้ำได้ แตะเฉพาะแถวที่ยังว่าง)
+UPDATE requests r SET department_id = u.department_id
+  FROM users u
+ WHERE r.requester_id = u.id AND r.department_id IS NULL
+   AND u.department_id IS NOT NULL AND r.status <> 'DRAFT';
+
+-- งบของแผนกต่อปี · ไม่มีแถว = แผนกนั้นไม่คุมงบในปีนั้น
+CREATE TABLE IF NOT EXISTS department_budgets (
+  department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  year          INTEGER NOT NULL,
+  amount        DOUBLE PRECISION NOT NULL CHECK (amount >= 0),
+  updated_by    INTEGER REFERENCES users(id),
+  updated_at    TEXT    NOT NULL DEFAULT utc_now_text(),
+  PRIMARY KEY (department_id, year)
+);

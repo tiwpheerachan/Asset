@@ -225,6 +225,8 @@ export type FormTemplate = {
   lead_mode: LeadMode;
   print_config: string;
   signature_mode: SignatureMode;
+  /** 1 = ยอดของคำขอจากฟอร์มนี้นับเข้างบประมาณแผนก */
+  budget_tracked: number;
   created_at: string;
   updated_at: string;
 };
@@ -383,6 +385,8 @@ export type RequestRecord = {
   clear_nudged_on: string | null;
   cleared_at: string | null;
   cleared_by: number | null;
+  /** แผนกที่คำขอนี้ตัดงบ — บันทึกตอนยื่นครั้งแรก (null = ยังไม่เคยยื่น) */
+  department_id: number | null;
   submitted_at: string | null;
   prelim_at: string | null;
   closed_at: string | null;
