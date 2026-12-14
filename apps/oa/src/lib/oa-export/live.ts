@@ -12,7 +12,7 @@ import { getApprovalInstance } from "../lark/approval";
  *   (ดู upsertOne ใน sync.ts) — พอ Export API มีข้อมูลที่ใหม่กว่า ก็ใช้ของ Export API ตามเดิม
  */
 
-const ZH_STATUS: Record<string, string> = {
+export const ZH_STATUS: Record<string, string> = {
   APPROVED: "已通过",
   REJECTED: "已拒绝",
   CANCELED: "已撤回",
@@ -22,7 +22,7 @@ const ZH_STATUS: Record<string, string> = {
 const DONE = new Set(["APPROVED", "REJECTED", "CANCELED", "DELETED"]);
 
 /** epoch ms → "YYYY-MM-DD HH:mm:ss" เวลาไทย (รูปแบบเดียวกับ Export API) */
-function thTime(ms: number): string {
+export function thTime(ms: number): string {
   return new Date(ms + 7 * 3600_000).toISOString().replace("T", " ").slice(0, 19);
 }
 
@@ -86,7 +86,7 @@ export async function applyLiveApproval(ev: { instanceCode: string; status: stri
 }
 
 /** user_id → ชื่อ จากตาราง oa_people (cache ที่มีอยู่แล้ว) — ไม่เจอก็ข้ามไป */
-async function namesOf(ids: string[]): Promise<string> {
+export async function namesOf(ids: string[]): Promise<string> {
   if (!ids.length) return "";
   const rows = await db
     .prepare(`SELECT user_id, name FROM oa_people WHERE user_id = ANY(?::text[])`)
