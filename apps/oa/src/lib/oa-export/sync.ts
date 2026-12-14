@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "../db";
 import { listForms, fetchOaPage, oaExportReady, type OaDoc } from "./client";
+import { DIRECT_PREFIX } from "./feishu-direct";
 
 /**
  * ซิงก์ OA จาก Export API เข้าตาราง feishu_* ของ OA (ทางเดียว อ่านอย่างเดียว)
@@ -44,7 +45,35 @@ export async function syncForms(): Promise<{ form_code: string; form_name: strin
   return forms;
 }
 
+/**
+ * ถ้าเอกสารใบนี้เคยถูกดึงตรงจาก Feishu มาก่อน (record_id "fs:<instance_code>" — ดู feishu-direct.ts)
+ * ให้ย้ายแถวนั้นมาใช้ oa_key จริง แทนการเพิ่มแถวใหม่ → ไม่เกิดเอกสารซ้ำ และไม่นับเป็น "เอกสารใหม่" ซ้ำ
+ * ข้อมูลที่ผูกกับ oa_key (งานบัญชี/ประวัติการเปลี่ยนแปลง) ย้ายตามไปด้วย
+ */
+export async function adoptDirectRow(oa: Pick<OaDoc, "oa_key" | "form_code" | "fields">): Promise<boolean> {
+  const code = String((oa.fields as Record<string, unknown>)?.instance_code ?? "");
+  if (!code) return false;
+  const fsKey = DIRECT_PREFIX + code;
+  if (fsKey === oa.oa_key) return false;
+  const moved = await db
+    .prepare(
+      `UPDATE feishu_records SET record_id = ?, table_id = ?
+        WHERE record_id = ?
+          AND NOT EXISTS (SELECT 1 FROM feishu_records x WHERE x.table_id = ? AND x.record_id = ?)`,
+    )
+    .run(oa.oa_key, oa.form_code, fsKey, oa.form_code, oa.oa_key);
+  if (!moved.changes) {
+    // มีแถวจริงอยู่แล้ว → แถว fs: ที่ค้างเป็นของซ้ำ ลบทิ้ง
+    await db.prepare(`DELETE FROM feishu_records WHERE record_id = ?`).run(fsKey);
+    return false;
+  }
+  await db.prepare(`UPDATE oa_accounting SET oa_key = ? WHERE oa_key = ? AND NOT EXISTS (SELECT 1 FROM oa_accounting WHERE oa_key = ?)`).run(oa.oa_key, fsKey, oa.oa_key);
+  await db.prepare(`UPDATE oa_change_log SET oa_key = ? WHERE oa_key = ?`).run(oa.oa_key, fsKey);
+  return true;
+}
+
 async function upsertOne(oa: OaDoc): Promise<void> {
+  await adoptDirectRow(oa);
   await db
     .prepare(
       `INSERT INTO feishu_records (table_id, record_id, fields, modified_time, origin, synced_at)
