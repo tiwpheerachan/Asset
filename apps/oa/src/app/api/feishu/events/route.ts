@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readVerified } from "@/lib/lark/verify";
 import { parseApprovalEvent } from "@/lib/lark/approval";
 import { applyLiveApproval } from "@/lib/oa-export/live";
+import { feishuDirectEnabled, syncOneInstance } from "@/lib/oa-export/feishu-direct";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +29,15 @@ export async function POST(req: Request) {
   const ev = parseApprovalEvent(body);
   if (ev) {
     // ตอบ 200 เสมอ — ถ้าตอบ error Feishu จะยิงซ้ำไม่หยุด · รอบดึงชั่วโมงถัดไปจะเก็บตกให้
-    const r = await applyLiveApproval(ev).catch((e) => ({ matched: false, reason: (e as Error).message }));
-    console.log(`[oa-live] ${ev.instanceCode} ${ev.status} →`, r);
+    if (feishuDirectEnabled()) {
+      // อ่านใบนั้นจาก Feishu ใหม่ทั้งใบ (ได้ทั้งใบใหม่และใบเดิม) — ทำเบื้องหลัง ตอบ Feishu ทันที
+      void syncOneInstance(ev.instanceCode)
+        .then((r) => console.log(`[oa-live] ${ev.instanceCode} ${ev.status} → ${r}`))
+        .catch((e) => console.log(`[oa-live] ${ev.instanceCode} ${ev.status} → error: ${(e as Error).message}`));
+    } else {
+      const r = await applyLiveApproval(ev).catch((e) => ({ matched: false, reason: (e as Error).message }));
+      console.log(`[oa-live] ${ev.instanceCode} ${ev.status} →`, r);
+    }
   }
   return NextResponse.json({ ok: true });
 }

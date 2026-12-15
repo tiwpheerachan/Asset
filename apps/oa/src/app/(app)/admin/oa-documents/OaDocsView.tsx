@@ -25,6 +25,7 @@ type Form = { form_code: string; name: string; source_count: number; local_count
 
 /* ---------- helpers ---------- */
 const fileUrl = (dl?: string) => {
+  if ((dl || "").startsWith("/api/oa-files/")) return dl!; // ไฟล์ที่ดึงตรงจาก Feishu
   const id = (dl || "").match(/\/files\/(\d+)/)?.[1];
   return id ? `/api/oa-files/${id}` : "";
 };

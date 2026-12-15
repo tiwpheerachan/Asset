@@ -712,3 +712,37 @@ CREATE TABLE IF NOT EXISTS system_alerts (
   notified_at     TEXT,
   resolved_at     TEXT
 );
+
+-- ---------- ดึงเอกสาร OA ตรงจาก Feishu (lib/oa-export/feishu-direct.ts) ----------
+-- 1 แถว = 1 ใบที่เคยเห็นจาก Feishu · ใช้ตัดสินว่ารอบนี้ต้องอ่านรายละเอียดซ้ำไหม
+CREATE TABLE IF NOT EXISTS oa_feishu_seen (
+  instance_code TEXT PRIMARY KEY,
+  approval_code TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT '',
+  checked_ms    BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS oa_feishu_seen_status ON oa_feishu_seen(status, checked_ms);
+
+-- ไฟล์แนบที่ดาวน์โหลดจาก Feishu (ในฟอร์ม + ในความคิดเห็น) เก็บใน storage.ts (R2/S3 หรือดิสก์)
+-- ai_* = ผลที่ AI อ่านจากไฟล์ (ใช้ในหน้าลงบัญชี) · ai_status: none | pending | done | error | skip
+CREATE TABLE IF NOT EXISTS oa_files (
+  id             BIGSERIAL PRIMARY KEY,
+  instance_code  TEXT NOT NULL,
+  src_key        TEXT NOT NULL,
+  source         TEXT NOT NULL DEFAULT 'form',
+  field          TEXT NOT NULL DEFAULT '',
+  name           TEXT NOT NULL DEFAULT '',
+  mime           TEXT NOT NULL DEFAULT '',
+  size           BIGINT NOT NULL DEFAULT 0,
+  sha256         TEXT NOT NULL DEFAULT '',
+  url            TEXT NOT NULL DEFAULT '',
+  storage_name   TEXT,
+  tries          INTEGER NOT NULL DEFAULT 0,
+  error          TEXT,
+  ai_status      TEXT NOT NULL DEFAULT 'none',
+  ai_final       JSONB,
+  ai_error       TEXT,
+  created_at     TEXT NOT NULL DEFAULT utc_now_text(),
+  UNIQUE (instance_code, src_key)
+);
+CREATE INDEX IF NOT EXISTS oa_files_pending ON oa_files(id) WHERE storage_name IS NULL;

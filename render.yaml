@@ -51,6 +51,26 @@ services:
       # URL จริงของเว็บนี้ (ใส่หลัง deploy ครั้งแรก ถ้าชื่อไม่ชนจะเป็นค่านี้)
       - key: APP_BASE_URL
         value: https://shd-oa.onrender.com
+      # ---------- ดึงเอกสาร OA ตรงจาก Feishu (แหล่งหลัก · lib/oa-export/feishu-direct.ts) ----------
+      # แอป Feishu "OA Base Reader" (open.feishu.cn → Credentials & Basic Info)
+      - key: FEISHU_BASE_APP_ID
+        sync: false
+      - key: FEISHU_BASE_APP_SECRET
+        sync: false
+      # approval_code ของฟอร์มที่จะดึง คั่นด้วย comma (ฟอร์มที่มีเอกสารในเครื่องแล้วดึงให้อัตโนมัติ)
+      - key: FEISHU_APPROVAL_CODES
+        sync: false
+      # ที่เก็บไฟล์แนบ — Cloudflare R2 (S3 API) · endpoint = https://<account_id>.r2.cloudflarestorage.com
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
       # ---------- ดึงเอกสาร OA จาก Export API อัตโนมัติ (prod ซิงก์เอง) ----------
       # Export API URL (ไม่ลับ) · KEY + SYNC_SECRET ต้องวางค่าเองใน Render (sync: false)
       - key: OA_EXPORT_URL

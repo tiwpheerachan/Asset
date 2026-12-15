@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { oaExportConfig } from "@/lib/oa-export/client";
+import { db } from "@/lib/db";
+import { getFile } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (user.role !== "ADMIN") return new NextResponse("forbidden", { status: 403 });
 
   const { id } = await ctx.params;
+  const forceDownload0 = new URL(req.url).searchParams.get("dl") === "1";
+  // "f<id>" = ไฟล์ที่ดึงตรงจาก Feishu เก็บในที่เก็บของเราเอง (R2/S3) — ดู oa-export/feishu-direct.ts
+  if (/^f\d+$/.test(String(id))) return serveOwn(Number(String(id).slice(1)), forceDownload0);
   const fileId = String(id).replace(/[^0-9]/g, "");
   if (!fileId) return new NextResponse("bad id", { status: 400 });
   const forceDownload = new URL(req.url).searchParams.get("dl") === "1";
@@ -44,4 +49,21 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   headers.set("x-content-type-options", "nosniff");
   headers.set("cache-control", "private, max-age=300");
   return new NextResponse(upstream.body, { status: 200, headers });
+}
+
+async function serveOwn(id: number, forceDownload: boolean): Promise<NextResponse> {
+  const row = await db
+    .prepare(`SELECT name, mime, storage_name FROM oa_files WHERE id = ?`)
+    .get<{ name: string; mime: string; storage_name: string | null }>(id);
+  if (!row?.storage_name) return new NextResponse("ไม่พบไฟล์", { status: 404 });
+  const buf = await getFile(row.storage_name);
+  if (!buf) return new NextResponse("ไม่พบไฟล์", { status: 404 });
+  const headers = new Headers();
+  headers.set("content-type", row.mime || "application/octet-stream");
+  headers.set("content-length", String(buf.length));
+  headers.set("content-disposition", `${forceDownload ? "attachment" : "inline"}; filename*=utf-8''${encodeURIComponent(row.name)}`);
+  headers.set("content-security-policy", "frame-ancestors 'self'");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("cache-control", "private, max-age=300");
+  return new NextResponse(new Uint8Array(buf), { status: 200, headers });
 }
