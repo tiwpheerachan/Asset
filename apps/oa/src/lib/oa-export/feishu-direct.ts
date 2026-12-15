@@ -8,16 +8,18 @@ import { namesOf, thTime, ZH_STATUS } from "./live";
 /**
  * ดึงเอกสาร OA จาก Feishu Approval โดยตรง — แหล่งข้อมูลหลักของ OA (แทน OA File Check)
  *
- * ทุกรอบ (ทุก 15 นาที):
- *  1. ฟอร์มที่ดึง = FEISHU_APPROVAL_CODES (ตั้งใน env) ∪ ฟอร์มที่มีเอกสารในเครื่องอยู่แล้ว
+ * ทุกรอบ (ทุก 15 นาที · ไม่เกิน 5 นาที · อ่านไม่เกิน 150 ใบ · หยุดเองถ้าฐานข้อมูลเริ่มช้า):
+ *  1. ฟอร์มที่ดึง = FEISHU_APPROVAL_CODES ∪ ตารางในเครื่องที่ table_id เป็น approval code
+ *     จับคู่กับตารางเดิม (รวมฟอร์มที่โหลดจาก Excel "upload:<ชื่อ>") ด้วยชื่อฟอร์ม — matchLocalTable
  *  2. ลิสต์ใบที่ "สร้าง" ใน 60 วันล่าสุด (Feishu กรองตามเวลาสร้าง แบ่งช่วงละ 30 วัน หน้าละ 100)
- *  3. อ่านรายละเอียดเฉพาะใบที่ต้องอ่าน (พร้อมกัน 5 ใบ):
+ *  3. อ่านรายละเอียดเฉพาะใบที่ต้องอ่าน (พร้อมกัน 2 ใบ พักระหว่างใบ):
  *     - ใบใหม่ → เพิ่ม · ใบที่ยังรออนุมัติ → อ่านทุกรอบ · ใบที่ปิดแล้ว → อ่านซ้ำวันละครั้ง
  *  4. ไฟล์แนบในฟอร์มและในความคิดเห็น → ดาวน์โหลดเก็บใน storage (R2) · ให้ AI อ่านต่อ (ai-read.ts)
  *  5. ใบที่ยังรออนุมัติแต่เก่ากว่า 60 วัน (หลุดจากช่วงลิสต์) → อ่านซ้ำวันละครั้ง
- *  6. ฟอร์มใหม่ที่ยังไม่มีเอกสารในเครื่อง → ดึงย้อนหลังตั้งแต่ปี 2020 ครั้งเดียว (ทยอยทำทีละช่วง)
+ *  6. ฟอร์มใหม่ที่ยังไม่มีเอกสารในเครื่อง → ดึงย้อนหลังตั้งแต่ปี 2020 (เฉพาะเมื่อตั้ง FEISHU_BACKFILL=true)
  *
- * เอกสารที่เคยมาจาก OA File Check ใช้แถวเดิม (จับคู่ด้วย instance_code) — ไม่เกิดเอกสารซ้ำ
+ * เอกสารที่เคยมาจาก OA File Check ใช้แถวเดิม (จับคู่ด้วย key "<ฟอร์ม>:<申请编号>" หรือ approval.instance_code)
+ * — ไม่เกิดเอกสารซ้ำ
  * ชื่อช่องในฟอร์มเรียนรู้จากเอกสารเดิมของฟอร์มเดียวกัน ให้ dashboard/ยอดเงินอ่านช่องเดิมได้
  *
  * ปิดได้ด้วย FEISHU_DIRECT_SYNC=false
@@ -27,16 +29,46 @@ const DAY = 24 * 3600_000;
 const WINDOW_MS = 60 * DAY;
 const CHUNK_MS = 30 * DAY;
 const BACKFILL_FROM = Date.parse("2020-01-01T00:00:00+07:00");
-const CONCURRENCY = 5;
+// ฐานข้อมูลเป็นแพ็กเล็ก (0.1 CPU · RAM 256 MB) — ทุกค่าด้านล่างตั้งให้เบาไว้ก่อน
+// 15 ธ.ค. 69: รอบแรกที่ดึงได้จริงอ่านพร้อมกัน 5 ใบไม่จำกัดจำนวน + query เลือกฟอร์มที่นับแถวซ้ำทุกแถว → ฐานข้อมูลค้าง 20 นาที
+const CONCURRENCY = 2;
+const READ_PAUSE_MS = 300;              // พักหลังอ่านแต่ละใบ
+const MAX_READS_PER_RUN = 150;          // ที่เหลือรอบถัดไป (ทุก 15 นาที) ไล่ต่อเอง
+const DEFAULT_BUDGET_MS = 5 * 60_000;
+const DB_SLOW_MS = 1_000;               // SELECT 1 ช้ากว่านี้ = ฐานข้อมูลเริ่มแน่น → หยุดรอบทันที
 const CLOSED_RECHECK_MS = DAY;
-const OLD_PENDING_PER_RUN = 300;
-const FILES_PER_RUN = 60;
+const OLD_PENDING_PER_RUN = 40;
+const FILES_PER_RUN = 20;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export const DIRECT_PREFIX = "fs:";
 
 export function feishuDirectEnabled(): boolean {
   return feishuReady() && process.env.FEISHU_DIRECT_SYNC !== "false";
+}
+
+/** ดึงย้อนหลังถึงปี 2020 เฉพาะเมื่อสั่งเปิดเอง (FEISHU_BACKFILL=true) — งานหนัก ไม่ให้เริ่มเองโดยไม่ตั้งใจ */
+export function backfillEnabled(): boolean {
+  return process.env.FEISHU_BACKFILL === "true";
+}
+
+/**
+ * จับคู่ฟอร์มใน Feishu กับตารางฟอร์มที่มีในเครื่อง
+ * เอกสารเดิมมาจาก OA File Check ซึ่งบางฟอร์มโหลดจาก Excel → table_id เป็น "upload:<ชื่อฟอร์ม>" ไม่ใช่ approval code
+ * และชื่อฟอร์มจาก Excel อาจถูกตัดท้าย → ลองตรงตัวก่อน แล้วค่อยเทียบแบบขึ้นต้นเหมือนกัน
+ */
+export function matchLocalTable(code: string, approvalName: string, tables: { table_id: string; name: string }[]): string | null {
+  const norm = (s: string) => s.replace(/^upload:/, "").trim().toLowerCase();
+  if (tables.some((t) => t.table_id === code)) return code;
+  const want = norm(approvalName);
+  if (!want) return null;
+  const exact = tables.find((t) => norm(t.name) === want || norm(t.table_id) === want);
+  if (exact) return exact.table_id;
+  const prefix = tables
+    .map((t) => ({ t, n: norm(t.name) || norm(t.table_id) }))
+    .filter(({ n }) => Math.min(n.length, want.length) >= 8 && (want.startsWith(n) || n.startsWith(want)))
+    .sort((a, b) => b.n.length - a.n.length);
+  return prefix[0]?.t.table_id ?? null;
 }
 
 /* =====================================================================
@@ -404,21 +436,48 @@ export function parseApprovalCodes(env: string | undefined): string[] {
   return [...new Set((env ?? "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
 }
 
-async function formsToSync(): Promise<Form[]> {
-  const known = await db
-    .prepare(
-      `SELECT DISTINCT ON (r.fields->'fields'->>'approval_code') r.fields->'fields'->>'approval_code' AS code, r.table_id, t.name,
-              (SELECT COUNT(*)::int FROM feishu_records x WHERE x.table_id = r.table_id) AS local
-         FROM feishu_records r JOIN feishu_tables t ON t.table_id = r.table_id
-        WHERE COALESCE(r.fields->'fields'->>'approval_code', '') <> ''
-        ORDER BY r.fields->'fields'->>'approval_code', r.modified_time DESC`,
-    )
-    .all<{ code: string; table_id: string; name: string; local: number }>();
-  const byCode = new Map(known.map((f) => [f.code, f]));
-  for (const code of parseApprovalCodes(process.env.FEISHU_APPROVAL_CODES)) {
-    if (!byCode.has(code)) byCode.set(code, { code, table_id: code, name: "", local: 0 });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function approvalName(code: string): Promise<string> {
+  const d = await feishuCall<{ approval_name?: string }>(`/open-apis/approval/v4/approvals/${encodeURIComponent(code)}`);
+  return d.approval_name?.trim() ?? "";
+}
+
+/** approval code → table_id ในเครื่อง (จำไว้ใน app_meta feishu_formmap ถามชื่อฟอร์มจาก Feishu ครั้งเดียว) */
+async function tableFor(code: string, knownName = ""): Promise<{ table_id: string; name: string }> {
+  const map = await metaGet<Record<string, { table_id: string; name: string }>>("feishu_formmap", {});
+  if (map[code]) return map[code];
+  const name = knownName || (await approvalName(code));
+  const tables = await db
+    .prepare(`SELECT table_id, name FROM feishu_tables WHERE app_token = 'oa-export'`)
+    .all<{ table_id: string; name: string }>();
+  const hit = { table_id: matchLocalTable(code, name, tables) ?? code, name };
+  map[code] = hit;
+  await metaSet("feishu_formmap", map);
+  return hit;
+}
+
+/**
+ * ฟอร์มที่จะดึง = FEISHU_APPROVAL_CODES ∪ ตารางในเครื่องที่ table_id เป็น approval code จริง
+ * (ไม่อ่านรหัสฟอร์มจากเนื้อเอกสาร: เอกสารจาก Excel เก็บรหัสไม่ตรงกับ Feishu และการไล่ทุกแถวหนักเกินไป)
+ */
+async function formsToSync(errors: string[]): Promise<Form[]> {
+  const codes = new Set(parseApprovalCodes(process.env.FEISHU_APPROVAL_CODES));
+  const tables = await db
+    .prepare(`SELECT table_id FROM feishu_tables WHERE app_token = 'oa-export'`)
+    .all<{ table_id: string }>();
+  for (const t of tables) if (UUID_RE.test(t.table_id)) codes.add(t.table_id);
+  const out: Form[] = [];
+  for (const code of codes) {
+    try {
+      const t = await tableFor(code);
+      const n = await db.prepare(`SELECT COUNT(*)::int AS n FROM feishu_records WHERE table_id = ?`).get<{ n: number }>(t.table_id);
+      out.push({ code, table_id: t.table_id, name: t.name, local: n?.n ?? 0 });
+    } catch (e) {
+      if (errors.length < 20) errors.push(`ฟอร์ม ${code}: ${(e as Error).message}`);
+    }
   }
-  return [...byCode.values()];
+  return out;
 }
 
 async function ensureTable(f: Form, approvalName: string): Promise<void> {
@@ -441,11 +500,30 @@ async function seenMap(codes: string[]): Promise<Map<string, { status: string; c
   return new Map(rows.map((r) => [r.instance_code, { status: r.status, checked_ms: Number(r.checked_ms) }]));
 }
 
-async function existingRow(code: string): Promise<{ record_id: string; table_id: string; fields: Record<string, unknown> } | null> {
+type Row = { record_id: string; table_id: string; fields: Record<string, unknown> };
+
+/** key ของเอกสารที่ OA File Check ใช้กับฟอร์มที่โหลดจาก Excel: "<table_id>:<申请编号>" */
+export function uploadKey(tableId: string, serial: string | undefined): string | null {
+  return tableId.startsWith("upload:") && serial ? `${tableId}:${serial}` : null;
+}
+
+/**
+ * หาแถวเดิมของใบนี้ — ทุกทางใช้ index (ไม่สแกนทั้งตาราง):
+ * 1) primary key: "fs:<code>" หรือ "<upload table>:<申请编号>"   2) approval.instance_code (เอกสารจาก OA File Check)
+ * 3) fields.instance_code (แถวที่ดึงตรง)
+ */
+async function existingRow(code: string, hint?: { table_id: string; serial?: string }): Promise<Row | null> {
+  if (hint) {
+    for (const key of [DIRECT_PREFIX + code, uploadKey(hint.table_id, hint.serial)]) {
+      if (!key) continue;
+      const r = await db.prepare(`SELECT record_id, table_id, fields FROM feishu_records WHERE table_id = ? AND record_id = ?`).get<Row>(hint.table_id, key);
+      if (r) return r;
+    }
+  }
   return (
-    (await db
-      .prepare(`SELECT record_id, table_id, fields FROM feishu_records WHERE fields->'fields'->>'instance_code' = ? LIMIT 1`)
-      .get<{ record_id: string; table_id: string; fields: Record<string, unknown> }>(code)) ?? null
+    (await db.prepare(`SELECT record_id, table_id, fields FROM feishu_records WHERE fields->'approval'->>'instance_code' = ? LIMIT 1`).get<Row>(code)) ??
+    (await db.prepare(`SELECT record_id, table_id, fields FROM feishu_records WHERE fields->'fields'->>'instance_code' = ? LIMIT 1`).get<Row>(code)) ??
+    null
   );
 }
 
@@ -545,9 +623,15 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
   const inst = await getInstance(code);
   inst.instance_code ??= code;
   const lark = String(inst.status ?? "").toUpperCase();
-  const existing = await existingRow(code);
-  const f: Form = form ?? { code: inst.approval_code ?? "", table_id: existing?.table_id ?? inst.approval_code ?? code, name: "", local: 1 };
-  await ensureTable(f, inst.approval_name ?? "");
+  let f: Form;
+  if (form) f = form;
+  else {
+    // มาจาก event (ไม่รู้ฟอร์ม) → จับคู่จาก approval code ของใบ
+    const t = inst.approval_code ? await tableFor(inst.approval_code, inst.approval_name ?? "") : { table_id: code, name: "" };
+    f = { code: inst.approval_code ?? "", table_id: t.table_id, name: t.name, local: 1 };
+  }
+  const existing = await existingRow(code, { table_id: f.table_id, serial: inst.serial_number });
+  if (!existing) await ensureTable(f, inst.approval_name ?? "");
 
   // ชื่อช่อง: ใช้ map ที่เรียนรู้ไว้ · ถ้ามีแถวเดิมจาก OA File Check ก็เรียนเพิ่มจากใบนี้
   const keyMaps = await metaGet<Record<string, Record<string, string>>>("feishu_keymap", {});
@@ -565,7 +649,8 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
   const ids = [inst.user_id ?? "", ...(inst.task_list ?? []).map((t) => t.user_id ?? ""),
     ...(inst.timeline ?? []).flatMap((t) => [t.user_id ?? "", ...(t.user_id_list ?? []), ...(t.cc_user_list ?? []).map((c) => c.user_id ?? "")])];
   const doc = instanceToDoc(inst, {
-    oaKey: existing?.record_id ?? DIRECT_PREFIX + code,
+    // ฟอร์มจาก Excel: ใช้ key เดียวกับที่ OA File Check จะส่งมา → รอบ Export ทับแถวเดิม ไม่เกิดเอกสารซ้ำ
+    oaKey: existing?.record_id ?? uploadKey(f.table_id, inst.serial_number) ?? DIRECT_PREFIX + code,
     formCode: existing?.table_id ?? f.table_id,
     formName: f.name,
     names: await resolveNames(ids),
@@ -586,6 +671,9 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
       .prepare(`UPDATE feishu_records SET fields = ?::jsonb, modified_time = GREATEST(modified_time, ?), synced_at = utc_now_text() WHERE record_id = ? AND table_id = ?`)
       .run(clean(merged), modified, existing.record_id, existing.table_id);
   } else {
+    // แถวใหม่ในฟอร์มจาก Excel: ติด live ไว้ กันรอบ Export ที่ยังตามไม่ทันทับสถานะย้อนกลับ
+    const out = doc.oa_key.startsWith(DIRECT_PREFIX) ? doc
+      : { ...doc, live: { status: doc.status, lark, ms: now, at: thTime(now), patch: pick(doc.fields, ["申请状态", "当前处理人", "审批节点", "完成时间"]) } };
     await db
       .prepare(
         `INSERT INTO feishu_records (table_id, record_id, fields, modified_time, origin, synced_at)
@@ -593,7 +681,7 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
          ON CONFLICT (table_id, record_id) DO UPDATE SET fields = EXCLUDED.fields,
            modified_time = GREATEST(feishu_records.modified_time, EXCLUDED.modified_time), synced_at = utc_now_text()`,
       )
-      .run(doc.form_code, doc.oa_key, clean(doc), modified);
+      .run(doc.form_code, doc.oa_key, clean(out), modified);
   }
   await db
     .prepare(
@@ -607,9 +695,33 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
 const pick = (o: Record<string, string>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, o[k] ?? ""]));
 const clean = (o: unknown) => JSON.stringify(o).replace(/\\u0000/g, "");
 
-async function pool<T>(items: T[], n: number, deadline: number, fn: (x: T) => Promise<void>): Promise<void> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** ตัวคุมงานของรอบ: หมดเวลา · อ่านครบโควตา · ฐานข้อมูลเริ่มช้า → หยุด */
+type Run = { deadline: number; reads: number; maxReads: number; stopped: string };
+function shouldStop(run: Run): boolean {
+  if (run.stopped) return true;
+  if (Date.now() > run.deadline) run.stopped = "หมดเวลารอบ";
+  else if (run.reads >= run.maxReads) run.stopped = `อ่านครบ ${run.maxReads} ใบของรอบนี้`;
+  return Boolean(run.stopped);
+}
+async function dbSlow(): Promise<boolean> {
+  const t = Date.now();
+  await db.prepare("SELECT 1 AS ok").get();
+  return Date.now() - t > DB_SLOW_MS;
+}
+
+async function pool<T>(items: T[], n: number, run: Run, fn: (x: T) => Promise<void>): Promise<void> {
   let i = 0;
-  const worker = async () => { while (i < items.length && Date.now() < deadline) { const x = items[i++]; await fn(x); } };
+  const worker = async () => {
+    while (i < items.length && !shouldStop(run)) {
+      const x = items[i++];
+      await fn(x);
+      run.reads++;
+      if (run.reads % 10 === 0 && (await dbSlow())) run.stopped = "ฐานข้อมูลตอบช้า — หยุดรอบนี้ไว้ก่อน";
+      await sleep(READ_PAUSE_MS);
+    }
+  };
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
 }
 
@@ -619,22 +731,28 @@ async function pool<T>(items: T[], n: number, deadline: number, fn: (x: T) => Pr
 
 export type DirectSyncResult = {
   forms: number; listed: number; read: number; added: number; updated: number;
-  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number;
+  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string;
 };
 
-export async function syncFeishuDirect(opts: { budgetMs?: number; source?: string } = {}): Promise<DirectSyncResult> {
+export async function syncFeishuDirect(opts: { budgetMs?: number; source?: string; maxReads?: number } = {}): Promise<DirectSyncResult> {
   if (!feishuReady()) throw new Error("ยังไม่ได้ตั้ง FEISHU_BASE_APP_ID / FEISHU_BASE_APP_SECRET");
   const started = Date.now();
-  const deadline = started + (opts.budgetMs ?? 10 * 60_000);
+  const run: Run = { deadline: started + (opts.budgetMs ?? DEFAULT_BUDGET_MS), reads: 0, maxReads: opts.maxReads ?? MAX_READS_PER_RUN, stopped: "" };
   const now = Date.now();
-  const forms = await formsToSync();
-  const backfill = await metaGet<Record<string, number>>("feishu_backfill", {});
   const errors: string[] = [];
-  const r: DirectSyncResult = { forms: forms.length, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0 };
+  const r: DirectSyncResult = { forms: 0, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0, stopped: "" };
+  if (await dbSlow()) {
+    r.stopped = "ฐานข้อมูลตอบช้า — ข้ามรอบนี้";
+    r.ms = Date.now() - started;
+    return r;
+  }
+  const forms = await formsToSync(errors);
+  r.forms = forms.length;
+  const backfill = await metaGet<Record<string, number>>("feishu_backfill", {});
   const listedAll = new Set<string>();
 
   const readMany = async (codes: string[], f: Form) => {
-    await pool(codes, CONCURRENCY, deadline, async (code) => {
+    await pool(codes, CONCURRENCY, run, async (code) => {
       try {
         const res = await syncOneInstance(code, f);
         r.read++;
@@ -646,57 +764,60 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   };
 
   for (const f of forms) {
-    if (Date.now() > deadline) break;
+    if (shouldStop(run)) break;
     try {
-      // (6) ฟอร์มใหม่ที่ยังไม่มีเอกสารในเครื่อง → ดึงย้อนหลังตั้งแต่ 2020 ทีละช่วง (ทำต่อรอบถัดไปได้)
-      const bfDone = backfill[f.code];
-      if (f.local === 0 || (bfDone !== undefined && bfDone < now - WINDOW_MS)) {
-        let from = bfDone ?? BACKFILL_FROM;
-        const until = now - WINDOW_MS;
-        while (from < until && Date.now() < deadline) {
-          const to = Math.min(from + CHUNK_MS, until);
-          const codes = await listInstanceCodes(f.code, from, to);
-          const seen = await seenMap(codes);
-          await readMany(codes.filter((c) => !seen.has(c)), f);
-          if (Date.now() > deadline) break;
-          from = to;
-          backfill[f.code] = from;
-          await metaSet("feishu_backfill", backfill);
-        }
-        if (from < until) r.backfilling.push(f.name || f.code);
-      }
-
-      // (2)(3) ใบที่สร้างใน 60 วันล่าสุด
+      // (2)(3) ใบที่สร้างใน 60 วันล่าสุด — ทำก่อนย้อนหลังเสมอ
       for (const [a, b] of chunks(now - WINDOW_MS, now)) {
-        if (Date.now() > deadline) break;
+        if (shouldStop(run)) break;
         const codes = await listInstanceCodes(f.code, a, b);
         r.listed += codes.length;
         codes.forEach((c) => listedAll.add(c));
         const seen = await seenMap(codes);
         await readMany(codes.filter((c) => needsRead(seen.get(c), now)), f);
       }
-      f.local = Math.max(f.local, 1);
+
+      // (6) ดึงย้อนหลังตั้งแต่ 2020 ทีละช่วง — เฉพาะเมื่อเปิด FEISHU_BACKFILL=true และฟอร์มยังไม่มีเอกสารในเครื่อง
+      const bfDone = backfill[f.code];
+      if (backfillEnabled() && (f.local === 0 || (bfDone !== undefined && bfDone < now - WINDOW_MS))) {
+        let from = bfDone ?? BACKFILL_FROM;
+        const until = now - WINDOW_MS;
+        while (from < until && !shouldStop(run)) {
+          const to = Math.min(from + CHUNK_MS, until);
+          const codes = await listInstanceCodes(f.code, from, to);
+          const seen = await seenMap(codes);
+          await readMany(codes.filter((c) => !seen.has(c)), f);
+          if (shouldStop(run)) break;
+          from = to;
+          backfill[f.code] = from;
+          await metaSet("feishu_backfill", backfill);
+        }
+        if (from < until) r.backfilling.push(f.name || f.code);
+      }
     } catch (e) {
       if (errors.length < 20) errors.push(`${f.name || f.code}: ${(e as Error).message}`);
     }
   }
 
-  // (5) ใบที่ยังรออนุมัติแต่หลุดช่วง 60 วัน (หรือมาจาก OA File Check และยังไม่เคยอ่านตรง) → วันละครั้ง
-  if (Date.now() < deadline) {
-    const old = await db
+  // (5) ใบที่ยังรออนุมัติแต่หลุดช่วง 60 วัน → วันละครั้ง
+  // ไม่ join ด้วย expression (หนัก) — ดึงผู้สมัครมาจำนวนจำกัด แล้วกรองกับ oa_feishu_seen ทีหลัง
+  if (!shouldStop(run)) {
+    const cand = await db
       .prepare(
-        `SELECT r.fields->'fields'->>'instance_code' AS c, r.fields->'fields'->>'approval_code' AS a, r.table_id
-           FROM feishu_records r LEFT JOIN oa_feishu_seen s ON s.instance_code = r.fields->'fields'->>'instance_code'
-          WHERE r.r_status ~ '审批中' AND COALESCE(r.fields->'fields'->>'instance_code', '') <> ''
-            AND (s.checked_ms IS NULL OR s.checked_ms < ?)
-          ORDER BY s.checked_ms NULLS FIRST LIMIT ?`,
+        `SELECT COALESCE(NULLIF(fields->'approval'->>'instance_code', ''), fields->'fields'->>'instance_code') AS c, table_id
+           FROM feishu_records
+          WHERE r_status ~ '审批中'
+            AND COALESCE(NULLIF(fields->'approval'->>'instance_code', ''), fields->'fields'->>'instance_code', '') <> ''
+          LIMIT 300`,
       )
-      .all<{ c: string; a: string; table_id: string }>(now - CLOSED_RECHECK_MS, OLD_PENDING_PER_RUN);
-    const todo = old.filter((x) => !listedAll.has(x.c));
-    await pool(todo, CONCURRENCY, deadline, async (x) => {
+      .all<{ c: string; table_id: string }>();
+    const fresh = cand.filter((x) => !listedAll.has(x.c));
+    const seen = await seenMap(fresh.map((x) => x.c));
+    const todo = fresh
+      .filter((x) => { const s = seen.get(x.c); return !s || s.checked_ms < now - CLOSED_RECHECK_MS; })
+      .slice(0, OLD_PENDING_PER_RUN);
+    await pool(todo, CONCURRENCY, run, async (x) => {
       try {
-        const f = forms.find((y) => y.code === x.a) ?? { code: x.a, table_id: x.table_id, name: "", local: 1 };
-        await syncOneInstance(x.c, f);
+        await syncOneInstance(x.c, forms.find((y) => y.table_id === x.table_id));
         r.read++; r.updated++;
       } catch (e) {
         if (errors.length < 20) errors.push(`pending ${x.c}: ${(e as Error).message}`);
@@ -705,19 +826,19 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   }
 
   // (4) ดาวน์โหลดไฟล์แนบที่ยังไม่มี
-  if (Date.now() < deadline) {
-    const d = await downloadPendingFiles(FILES_PER_RUN, deadline);
+  if (Date.now() < run.deadline && !run.stopped.startsWith("ฐานข้อมูล")) {
+    const d = await downloadPendingFiles(FILES_PER_RUN, run.deadline);
     r.filesOk = d.ok; r.filesFailed = d.failed;
     for (const code of d.codes) await refreshDocFiles(code).catch(() => {});
   }
 
+  r.stopped = run.stopped;
   r.ms = Date.now() - started;
   try {
     await db
       .prepare(`INSERT INTO oa_sync_log (source, pages, fetched, changed, total, ms, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(opts.source ?? "feishu", forms.length, r.listed, r.added + r.updated, 0, r.ms, errors.length === 0, errors.slice(0, 5).join(" | ") || null);
   } catch { /* log พลาดไม่ทำให้ซิงก์ล้ม */ }
-  if (r.read > 0) { try { await db.prepare("ANALYZE feishu_records").run(); } catch { /* ไม่สำคัญ */ } }
   return r;
 }
 
@@ -726,6 +847,7 @@ export function startFeishuDirectScheduler() {
   const g = globalThis as { __feishuDirectTimer?: NodeJS.Timeout; __feishuDirectRunning?: boolean };
   if (g.__feishuDirectTimer || !feishuDirectEnabled()) {
     if (!feishuReady()) console.log("[feishu-sync] ปิดอยู่: ยังไม่ได้ตั้ง FEISHU_BASE_APP_ID / FEISHU_BASE_APP_SECRET");
+    else if (!g.__feishuDirectTimer) console.log("[feishu-sync] ปิดอยู่: FEISHU_DIRECT_SYNC=false");
     return;
   }
   const tick = async () => {
@@ -740,6 +862,7 @@ export function startFeishuDirectScheduler() {
       console.log(
         `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
           (r.backfilling.length ? ` · กำลังดึงย้อนหลัง: ${r.backfilling.join(", ")}` : "") +
+          (r.stopped ? ` · หยุด: ${r.stopped}` : "") +
           (r.errors.length ? ` · error ${r.errors.length}: ${r.errors[0]}` : ""),
       );
     } catch (e) {
