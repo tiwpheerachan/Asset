@@ -519,6 +519,8 @@ CREATE INDEX IF NOT EXISTS fr_tbl    ON feishu_records(table_id);
 CREATE INDEX IF NOT EXISTS fr_search ON feishu_records USING gin (r_search gin_trgm_ops);
 -- หาเอกสารจาก instance_code ตอนได้ event อนุมัติจาก Feishu (lib/oa-export/live.ts)
 CREATE INDEX IF NOT EXISTS fr_instance ON feishu_records ((fields->'fields'->>'instance_code'));
+-- เอกสารจาก OA File Check เก็บ instance code ไว้ที่ approval.instance_code — ดึงตรงจาก Feishu จับคู่ด้วยช่องนี้ (feishu-direct.ts)
+CREATE INDEX IF NOT EXISTS fr_approval_instance ON feishu_records ((fields->'approval'->>'instance_code'));
 
 CREATE OR REPLACE FUNCTION feishu_records_scalars() RETURNS trigger AS $BODY$
 DECLARE amt_key text; sdig text; ddig text;
