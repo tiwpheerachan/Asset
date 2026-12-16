@@ -22,6 +22,7 @@ describe("AI (Gemini) อ่านไฟล์แนบ OA", () => {
   before(async () => {
     process.env.GEMINI_API_KEY = "test-key";
     delete process.env.GEMINI_MODEL;
+    process.env.OA_AI_READ_FULL = "true";
     global.fetch = async (url, init = {}) => {
       const u = String(url);
       if (!u.startsWith("https://generativelanguage.googleapis.com/v1beta/models/")) throw new Error("unexpected fetch " + u);
@@ -126,5 +127,23 @@ describe("AI (Gemini) อ่านไฟล์แนบ OA", () => {
     delete process.env.GEMINI_API_KEY;
     assert.equal(ai.aiReadEnabled(), false);
     process.env.GEMINI_API_KEY = k;
+  });
+
+  test("โหมดทดลอง (ค่าเริ่ม): อ่านรวมแค่ 5 ไฟล์แล้วหยุด", async () => {
+    delete process.env.OA_AI_READ_FULL;
+    await h.db.prepare("DELETE FROM oa_files").run();
+    for (let i = 0; i < 8; i++) await add(`t${i}`, `t${i}.pdf`, "application/pdf", "oa-a.pdf");
+    reply = () => ok({ doc_type: "Receipt", total: 1, items: [] });
+    const before = calls.length;
+    const r1 = await ai.aiReadTick();
+    assert.equal(r1.read, 5);
+    assert.equal(r1.trialLeft, 5);
+    const r2 = await ai.aiReadTick();
+    assert.equal(r2.read, 0, "ครบโควตาแล้ว ไม่อ่านต่อ");
+    assert.equal(r2.trialLeft, 0);
+    assert.equal(calls.length - before, 5);
+    process.env.OA_AI_READ_FULL = "true";
+    const r3 = await ai.aiReadTick();
+    assert.equal(r3.read, 3, "เปิดเต็มแล้วอ่านที่เหลือ");
   });
 });
