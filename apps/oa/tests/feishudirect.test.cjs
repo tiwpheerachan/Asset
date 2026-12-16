@@ -108,9 +108,15 @@ describe("ดึงเอกสาร OA ตรงจาก Feishu: แปลง
   test("กติกาอ่านซ้ำ", () => {
     const now = T0;
     assert.equal(d.needsRead(undefined, now), true, "ใบใหม่");
-    assert.equal(d.needsRead({ status: "PENDING", checked_ms: now }, now), true, "ใบค้าง อ่านทุกรอบ");
+    assert.equal(d.needsRead({ status: "PENDING", checked_ms: now - 10 * 60_000 }, now), false, "ใบค้าง เพิ่งอ่าน 10 นาที");
+    assert.equal(d.needsRead({ status: "PENDING", checked_ms: now - 61 * 60_000 }, now), true, "ใบค้าง เกินชั่วโมง");
     assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 3600_000 }, now), false, "ใบปิด เพิ่งอ่าน");
     assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 25 * 3600_000 }, now), true, "ใบปิด เกินวัน");
+  });
+
+  test("ลำดับอ่าน: ใบที่ไม่เคยอ่านก่อน แล้วใบที่อ่านไว้นานสุด", () => {
+    const q = [{ id: "b", seen: { checked_ms: 200 } }, { id: "new1" }, { id: "a", seen: { checked_ms: 100 } }, { id: "new2" }];
+    assert.deepEqual(d.readOrder(q).map((x) => x.id), ["new1", "new2", "a", "b"]);
   });
 
   test("แบ่งช่วงเวลาไม่เกิน 30 วัน และอ่านรายการฟอร์มจาก env", () => {
