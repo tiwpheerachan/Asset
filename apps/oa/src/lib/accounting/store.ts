@@ -1,8 +1,8 @@
 import "server-only";
 import { db } from "../db";
 import type { OaDoc } from "../oa-export/client";
-import { onebookReady, postImportJob, discardImportJob } from "../onebook/client";
-import { signedFileUrl } from "../onebook/file-link";
+import { onebookReady, postImportJob, cancelImportJob } from "../onebook/client";
+import { buildExtracted } from "../onebook/payload";
 
 /**
  * ชั้นลงบัญชี: พนักงานบัญชีตรวจเอกสาร OA (เทียบยอดที่ AI อ่าน) แล้วโพสต์เข้า ONEBOOK
@@ -129,17 +129,11 @@ export async function markPosted(oaKey: string, formCode: string, amount: number
   const oa = row?.fields;
   let ref = "";
   if (onebookReady() && oa) {
-    const files = oa.attachments?.files ?? [];
-    const firstAi = files.map((f) => f.ai?.final).find(Boolean) ?? null;
+    const extracted = buildExtracted(oa, oaKey, amount);
     ref = await postImportJob({
       file_name: `OA ${oa.serial} · ${oa.form_name}`,
-      detected_kind: firstAi?.doc_type ?? oa.form_name,
-      extracted: {
-        oa_key: oaKey, serial: oa.serial, form: oa.form_name, status: oa.status,
-        applicant: oa.fields?.["发起人"] ?? null, amount, ai: firstAi,
-        fields: oa.fields,
-        files: files.map((f) => ({ name: f.name, url: signedFileUrl(f.download), ai: f.ai?.final ?? null })),
-      },
+      detected_kind: extracted.ai.doc_type ?? oa.form_name,
+      extracted,
     });
   }
   await upsert(oaKey, formCode, { status: "posted", amount, onebook_ref: ref, checked_by: by, posted_at: new Date().toISOString() });
@@ -149,7 +143,7 @@ export async function markPosted(oaKey: string, formCode: string, amount: number
 export async function markReversed(oaKey: string, formCode: string, by: string) {
   const row = await db.prepare("SELECT onebook_ref FROM oa_accounting WHERE oa_key = ?").get<{ onebook_ref: string }>(oaKey);
   if (row?.onebook_ref && onebookReady()) {
-    try { await discardImportJob(row.onebook_ref); } catch { /* ถอนฝั่ง ONEBOOK ไม่ได้ก็ยังถอนฝั่ง OA ต่อ */ }
+    try { await cancelImportJob(row.onebook_ref, oaKey, "ฝ่ายบัญชีถอนจากระบบ OA"); } catch { /* ถอนฝั่ง ONEBOOK ไม่ได้ก็ยังถอนฝั่ง OA ต่อ */ }
   }
   await upsert(oaKey, formCode, { status: "reversed", onebook_ref: "", checked_by: by });
 }

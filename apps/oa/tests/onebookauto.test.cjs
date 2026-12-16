@@ -17,6 +17,7 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
   let a;
   const realFetch = global.fetch;
   const posted = [];
+  const cancels = [];
   let failNext = false;
 
   const put = (key, doc) => h.db
@@ -27,17 +28,23 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
     .run(F, key, JSON.stringify({ oa_key: key, form_code: F, form_name: "daily expenses", serial: key.split(":").pop(), ...doc }));
 
   before(async () => {
-    process.env.ONEBOOK_SUPABASE_URL = "https://onebook.test";
-    process.env.ONEBOOK_SERVICE_KEY = "test-key";
+    process.env.ONEBOOK_URL = "https://onebook.test";
+    process.env.ONEBOOK_SYNC_KEY = "test-key";
     process.env.ONEBOOK_AUTO_POST = "true";
     process.env.API_KEY = "test-api-key";
     process.env.APP_BASE_URL = "https://oa.test";
     global.fetch = async (url, init) => {
       const u = String(url);
-      if (u.startsWith("https://onebook.test/rest/v1/ai_import_jobs")) {
+      if (u === "https://onebook.test/api/integrations/oa-import/cancel") {
+        assert.equal(init.headers["x-sync-key"], "test-key");
+        cancels.push(JSON.parse(init.body));
+        return new Response("{}", { headers: { "content-type": "application/json" } });
+      }
+      if (u === "https://onebook.test/api/integrations/oa-import") {
+        assert.equal(init.headers["x-sync-key"], "test-key");
         if (failNext) { failNext = false; return new Response("down", { status: 503 }); }
         posted.push(JSON.parse(init.body));
-        return new Response(JSON.stringify([{ id: `job-${posted.length}` }]), { headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify({ id: `job-${posted.length}` }), { headers: { "content-type": "application/json" } });
       }
       throw new Error("unexpected fetch " + u);
     };
@@ -83,8 +90,9 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
     const r = await a.autoPostApproved();
     assert.equal(r.posted, 2, JSON.stringify(r));
     assert.deepEqual(posted.map((p) => p.extracted.serial).sort(), ["A", "LATENEW"]);
-    assert.equal(posted[0].status, "review", "เข้าคิวรอฝ่ายบัญชีตรวจ");
     assert.equal(posted[0].source, "oa");
+    assert.equal(posted[0].extracted.ai.doc_date, `${today}`, "doc_date จำเป็น: ไม่มีจาก AI ใช้วันที่อนุมัติ");
+    assert.equal(posted[0].extracted.ai.grand_total, 500);
     const acc = await h.db.prepare(`SELECT oa_key, status, onebook_ref, amount, checked_by FROM oa_accounting ORDER BY oa_key`).all();
     assert.deepEqual(acc.map((x) => [x.oa_key.split(":").pop(), x.status, x.amount, x.checked_by]), [["A", "posted", 500, "auto"], ["LATENEW", "posted", 60, "auto"]]);
     assert.ok(acc.every((x) => x.onebook_ref.startsWith("job-")));
@@ -154,5 +162,60 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
     const f = posted.at(-1).extracted.files[0];
     assert.equal(f.name, "r.pdf");
     assert.match(f.url, /^https:\/\/oa\.test\/api\/oa-files\/f7\?exp=\d+&sig=/);
+  });
+
+  test("แปลงเป็นช่องที่ ONEBOOK ต้องการ: ใบกำกับ ผู้ขาย ภาษี รายการ แผนก ผู้อนุมัติ", () => {
+    const p = require("../.test-build/lib/onebook/payload.js");
+    assert.equal(p.isoDate("2026-12-16 09:30"), "2026-12-16");
+    assert.equal(p.isoDate("16/12/2569"), "2026-12-16", "พ.ศ.");
+    assert.equal(p.isoDate("2026年12月6日"), "2026-12-06");
+    assert.equal(p.isoDate("ไม่มี"), null);
+    const oa = {
+      serial: "S1", form_name: "daily expenses", status: "已通过",
+      fields: { 发起人: "Nok", 发起人部门: "Service", 发起时间: "2026-12-10 08:00", 完成时间: "2026-12-11 09:00", 税号: "0105555000001" },
+      approval: { department: { name: "Service" }, ended_at: "2026-12-11 09:00", timeline: [
+        { type: "START", by: { name: "Nok" }, time: "2026-12-10 08:00" },
+        { type: "PASS", node: "หัวหน้า", by: { name: "Boss" }, time: "2026-12-11 09:00" },
+      ] },
+      attachments: { files: [
+        { name: "slip.jpg", download: "/api/oa-files/f1", ai: { status: "done", final: { total: 10 } } },
+        { name: "inv.pdf", download: "/api/oa-files/f2", ai: { status: "done", final: {
+          doc_no: "IV-9", doc_date: "05/12/2026", seller: "ร้าน A", subtotal: 100, tax: 7, total: 107,
+          items: [{ description: "กระดาษ", qty: 2, unit_price: 50, amount: 100 }] } } },
+      ] },
+    };
+    const x = p.buildExtracted(oa, "k1", 107);
+    assert.deepEqual(x.ai.doc_date, "2026-12-05");
+    assert.equal(x.ai.doc_number, "IV-9");
+    assert.equal(x.ai.vendor, "ร้าน A");
+    assert.equal(x.ai.tax_id, "0105555000001");
+    assert.deepEqual([x.ai.subtotal, x.ai.vat_amount, x.ai.grand_total], [100, 7, 107]);
+    assert.deepEqual(x.ai.lines, [{ description: "กระดาษ", quantity: 2, unit_price: 50, line_amount: 100 }]);
+    assert.equal(x.department, "Service");
+    assert.equal(x.approved_at, "2026-12-11");
+    assert.deepEqual(x.approvers, [{ name: "Boss", node: "หัวหน้า", at: "2026-12-11 09:00" }]);
+    assert.equal(x.files.length, 2);
+    // ไม่มี AI และไม่มีวันที่อนุมัติ → ใช้วันที่ยื่น · ยอดจากฟอร์ม
+    const y = p.buildExtracted({ serial: "S2", fields: { 发起时间: "2026-12-01 10:00" } }, "k2", 50);
+    assert.equal(y.ai.doc_date, "2026-12-01");
+    assert.equal(y.ai.grand_total, 50);
+    assert.deepEqual(y.ai.lines, []);
+  });
+
+  test("เอกสารถูกถอน/ปฏิเสธหลังส่งแล้ว → แจ้ง ONEBOOK ยกเลิก", async () => {
+    await put(`${F}:E`, { status: "审批中", fields: { 金额: "55" } });
+    await put(`${F}:E`, { status: "已通过", fields: { 金额: "55" } });
+    await a.autoPostApproved();
+    const ref = (await h.db.prepare("SELECT onebook_ref FROM oa_accounting WHERE oa_key = ?").get(`${F}:E`)).onebook_ref;
+    await put(`${F}:E`, { status: "已撤回", fields: { 金额: "55" } });
+    // ใบที่ไม่เคยส่ง ถูกปฏิเสธ → ไม่ต้องแจ้ง
+    await put(`${F}:NEVER`, { status: "审批中", fields: { 金额: "5" } });
+    await put(`${F}:NEVER`, { status: "已拒绝", fields: { 金额: "5" } });
+    const r = await a.autoPostApproved();
+    assert.equal(r.cancelled, 1, JSON.stringify(r));
+    assert.deepEqual(cancels.at(-1).id, ref);
+    assert.equal(cancels.at(-1).oa_key, `${F}:E`);
+    const st = await h.db.prepare("SELECT status FROM oa_accounting WHERE oa_key = ?").get(`${F}:E`);
+    assert.equal(st.status, "reversed");
   });
 });

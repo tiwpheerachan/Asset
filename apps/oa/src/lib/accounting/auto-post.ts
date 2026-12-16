@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "../db";
 import type { OaDoc } from "../oa-export/client";
 import { onebookReady } from "../onebook/client";
+import { cancelImportJob } from "../onebook/client";
 import { aiTotalOf, formAmountOf, getConfig, markPosted } from "./store";
 
 /**
@@ -20,6 +21,8 @@ const CURSOR_KEY = "onebook_auto_cursor";
 const SINCE_KEY = "onebook_auto_since";
 const PER_RUN = 50;
 const APPROVED = "已通过";
+/** สถานะที่แปลว่าเอกสารใช้ไม่ได้แล้ว → ถ้าส่ง ONEBOOK ไปแล้วต้องแจ้งยกเลิก */
+export const VOIDED = ["已撤回", "已拒绝", "已撤销", "已删除", "已取消"];
 
 export function autoPostEnabled(): boolean {
   return onebookReady() && process.env.ONEBOOK_AUTO_POST === "true";
@@ -46,10 +49,10 @@ export function amountFor(oa: OaDoc, mapped?: number | null): number | null {
   return a != null && a > 0 ? a : null;
 }
 
-export type AutoPostResult = { checked: number; posted: number; skipped: number; errors: string[]; started: boolean };
+export type AutoPostResult = { checked: number; posted: number; skipped: number; cancelled: number; errors: string[]; started: boolean };
 
 export async function autoPostApproved(): Promise<AutoPostResult> {
-  const r: AutoPostResult = { checked: 0, posted: 0, skipped: 0, errors: [], started: false };
+  const r: AutoPostResult = { checked: 0, posted: 0, skipped: 0, cancelled: 0, errors: [], started: false };
   if (!autoPostEnabled()) return r;
 
   // ครั้งแรก: เริ่มนับจากตอนนี้ — ไม่ย้อนไปส่งเอกสารเก่า
@@ -67,16 +70,28 @@ export async function autoPostApproved(): Promise<AutoPostResult> {
 
   const rows = await db
     .prepare(
-      `SELECT id::bigint AS id, oa_key, table_id, kind FROM oa_change_log
-        WHERE id > ? AND new_val = ? AND kind IN ('status', 'new')
+      `SELECT id::bigint AS id, oa_key, table_id, kind, new_val FROM oa_change_log
+        WHERE id > ? AND kind IN ('status', 'new') AND new_val = ANY(?)
         ORDER BY id LIMIT ?`,
     )
-    .all<{ id: number; oa_key: string; table_id: string; kind: string }>(Number(cursor), APPROVED, PER_RUN);
+    .all<{ id: number; oa_key: string; table_id: string; kind: string; new_val: string }>(Number(cursor), [APPROVED, ...VOIDED], PER_RUN);
 
   for (const row of rows) {
     r.checked++;
     try {
-      const done = await db.prepare("SELECT status FROM oa_accounting WHERE oa_key = ?").get<{ status: string }>(row.oa_key);
+      const done = await db.prepare("SELECT status, onebook_ref FROM oa_accounting WHERE oa_key = ?").get<{ status: string; onebook_ref: string }>(row.oa_key);
+      if (row.new_val !== APPROVED) {
+        // เอกสารถูกถอน/ปฏิเสธหลังส่ง ONEBOOK แล้ว → แจ้ง ONEBOOK ยกเลิก (ถ้านำเข้าไปแล้ว ONEBOOK แจ้งฝ่ายบัญชีเอง)
+        if (done?.status === "posted") {
+          await cancelImportJob(done.onebook_ref, row.oa_key, `เอกสาร OA สถานะเปลี่ยนเป็น ${row.new_val}`);
+          await db
+            .prepare("UPDATE oa_accounting SET status = 'reversed', note = ?, updated_at = utc_now_text() WHERE oa_key = ?")
+            .run(`ยกเลิกอัตโนมัติ: OA ${row.new_val}`, row.oa_key);
+          r.cancelled++;
+        }
+        await metaSet(CURSOR_KEY, String(row.id));
+        continue;
+      }
       const doc = await db
         .prepare("SELECT fields, r_amount::float8 AS r_amount FROM feishu_records WHERE record_id = ? AND table_id = ?")
         .get<{ fields: OaDoc; r_amount: number | null }>(row.oa_key, row.table_id);
@@ -111,7 +126,7 @@ export function startOnebookAutoPostScheduler() {
   const g = globalThis as { __onebookAutoTimer?: NodeJS.Timeout; __onebookAutoRunning?: boolean };
   if (g.__onebookAutoTimer) return;
   if (!autoPostEnabled()) {
-    console.log(onebookReady() ? "[onebook] ส่งอัตโนมัติปิดอยู่ (ยังไม่ได้ตั้ง ONEBOOK_AUTO_POST=true) — กดส่งทีละใบจากหน้าลงบัญชีได้" : "[onebook] ส่งอัตโนมัติปิดอยู่: ยังไม่ได้ตั้ง ONEBOOK_SUPABASE_URL / ONEBOOK_SERVICE_KEY");
+    console.log(onebookReady() ? "[onebook] ส่งอัตโนมัติปิดอยู่ (ยังไม่ได้ตั้ง ONEBOOK_AUTO_POST=true) — กดส่งทีละใบจากหน้าลงบัญชีได้" : "[onebook] ส่งอัตโนมัติปิดอยู่: ยังไม่ได้ตั้ง ONEBOOK_URL / ONEBOOK_SYNC_KEY");
     return;
   }
   const tick = async () => {
@@ -121,7 +136,7 @@ export function startOnebookAutoPostScheduler() {
     try {
       const r = await autoPostApproved();
       if (r.started) console.log("[onebook] เริ่มส่งอัตโนมัติ: เอกสารที่อนุมัติหลังจากนี้จะเข้าคิว ONEBOOK");
-      else if (r.checked) console.log(`[onebook] ตรวจ ${r.checked} · ส่งเข้า ONEBOOK ${r.posted} · ข้าม ${r.skipped}` + (r.errors.length ? ` · error: ${r.errors[0]}` : ""));
+      else if (r.checked) console.log(`[onebook] ตรวจ ${r.checked} · ส่งเข้า ONEBOOK ${r.posted} · ยกเลิก ${r.cancelled} · ข้าม ${r.skipped}` + (r.errors.length ? ` · error: ${r.errors[0]}` : ""));
       if (r.errors.length) await alert.reportFailure("onebook", r.errors.join(" | "));
       else await alert.reportOk("onebook");
     } catch (e) {
