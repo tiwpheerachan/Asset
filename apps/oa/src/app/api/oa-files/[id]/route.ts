@@ -3,19 +3,22 @@ import { requireUser } from "@/lib/auth";
 import { oaExportConfig } from "@/lib/oa-export/client";
 import { db } from "@/lib/db";
 import { getFile } from "@/lib/storage";
+import { verifyFileSig } from "@/lib/onebook/file-link";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Proxy เปิดไฟล์แนบจาก OA Export API — แนบ Bearer token ฝั่งเซิร์ฟเวอร์
  * ให้เว็บ OA เปิด/ดาวน์โหลดไฟล์ (PDF/รูป/Excel) ได้โดยไม่เปิดเผย token
- * เฉพาะผู้ใช้ที่ล็อกอิน (แอดมิน)
+ * เฉพาะผู้ใช้ที่ล็อกอิน (แอดมิน) หรือลิงก์ที่ลงลายเซ็นแล้ว (ส่งไป ONEBOOK · onebook/file-link.ts)
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  if (user.role !== "ADMIN") return new NextResponse("forbidden", { status: 403 });
-
   const { id } = await ctx.params;
+  const sp = new URL(req.url).searchParams;
+  if (!verifyFileSig(String(id), sp.get("exp"), sp.get("sig"))) {
+    const user = await requireUser();
+    if (user.role !== "ADMIN") return new NextResponse("forbidden", { status: 403 });
+  }
   const forceDownload0 = new URL(req.url).searchParams.get("dl") === "1";
   // "f<id>" = ไฟล์ที่ดึงตรงจาก Feishu เก็บในที่เก็บของเราเอง (R2/S3) — ดู oa-export/feishu-direct.ts
   if (/^f\d+$/.test(String(id))) return serveOwn(Number(String(id).slice(1)), forceDownload0);
