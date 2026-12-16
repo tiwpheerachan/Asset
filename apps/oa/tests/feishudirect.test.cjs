@@ -111,7 +111,12 @@ describe("ดึงเอกสาร OA ตรงจาก Feishu: แปลง
     assert.equal(d.needsRead({ status: "PENDING", checked_ms: now - 10 * 60_000 }, now), false, "ใบค้าง เพิ่งอ่าน 10 นาที");
     assert.equal(d.needsRead({ status: "PENDING", checked_ms: now - 61 * 60_000 }, now), true, "ใบค้าง เกินชั่วโมง");
     assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 3600_000 }, now), false, "ใบปิด เพิ่งอ่าน");
-    assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 25 * 3600_000 }, now), true, "ใบปิด เกินวัน");
+    assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 25 * 3600_000 }, now), false, "ใบปิดที่ดึงแล้ว ไม่ดึงซ้ำ");
+    assert.equal(d.localToLark("已通过"), "APPROVED");
+    assert.equal(d.localToLark("已拒绝"), "REJECTED");
+    assert.equal(d.localToLark("已撤回"), "CANCELED");
+    assert.equal(d.localToLark("审批中"), "PENDING");
+    assert.equal(d.localToLark(null), "PENDING", "ไม่รู้สถานะ → อ่าน");
   });
 
   test("ลำดับอ่าน: ใบที่ไม่เคยอ่านก่อน แล้วใบที่อ่านไว้นานสุด", () => {
