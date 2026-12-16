@@ -142,11 +142,24 @@ describe("ดึงตรงจาก Feishu: เอกสารจาก Excel 
     calls.list = 0;
     const r = await d.syncFeishuDirect({ source: "test", maxReads: 50 });
     assert.equal(calls.approvals, before, "ใช้ฟอร์มที่จำไว้");
-    // I1/I2 ปิดแล้ว ไม่อ่านซ้ำภายในวันเดียว · I3/I4 ค้างอยู่ อ่านซ้ำ · I5–I8 ใหม่
-    assert.equal(r.read, 6, JSON.stringify(r));
+    // I1/I2 ปิดแล้ว (อ่านซ้ำวันละครั้ง) · I3/I4 ค้างอยู่แต่เพิ่งอ่าน (อ่านซ้ำทุกชั่วโมง) · I5–I8 ยังไม่เคยอ่าน
+    assert.equal(r.queued, 4, JSON.stringify(r));
+    assert.equal(r.read, 4, JSON.stringify(r));
     assert.equal(r.stopped, "");
     const n = await h.db.prepare(`SELECT COUNT(*)::int n FROM feishu_records`).get();
     assert.equal(n.n, 8);
+  });
+
+  test("ใบใหม่ได้อ่านก่อนเสมอ แม้มีใบค้างรออ่านซ้ำเต็มโควตา", async () => {
+    // ทำให้ทุกใบที่อ่านแล้วถึงเวลาอ่านซ้ำ แล้วเพิ่มใบใหม่ท้ายรายการ
+    await h.db.prepare(`UPDATE oa_feishu_seen SET checked_ms = 1`).run();
+    byCode.I10 = mk("I10", "S10");
+    listed = Object.keys(byCode).filter((k) => k !== "I9");
+    calls.list = 0;
+    const r = await d.syncFeishuDirect({ source: "test", maxReads: 1 });
+    assert.equal(r.read, 1);
+    const row = await h.db.prepare(`SELECT record_id FROM feishu_records WHERE record_id = ?`).get(`${UP}:S10`);
+    assert.ok(row, "ใบใหม่ถูกอ่านก่อนใบค้าง");
   });
 
   test("event ของใบที่ไม่รู้ฟอร์ม → เข้าตารางฟอร์ม Excel ที่จับคู่ไว้", async () => {

@@ -12,8 +12,8 @@ import { namesOf, thTime, ZH_STATUS } from "./live";
  *  1. ฟอร์มที่ดึง = FEISHU_APPROVAL_CODES ∪ ตารางในเครื่องที่ table_id เป็น approval code
  *     จับคู่กับตารางเดิม (รวมฟอร์มที่โหลดจาก Excel "upload:<ชื่อ>") ด้วยชื่อฟอร์ม — matchLocalTable
  *  2. ลิสต์ใบที่ "สร้าง" ใน 60 วันล่าสุด (Feishu กรองตามเวลาสร้าง แบ่งช่วงละ 30 วัน หน้าละ 100)
- *  3. อ่านรายละเอียดเฉพาะใบที่ต้องอ่าน (พร้อมกัน 2 ใบ พักระหว่างใบ):
- *     - ใบใหม่ → เพิ่ม · ใบที่ยังรออนุมัติ → อ่านทุกรอบ · ใบที่ปิดแล้ว → อ่านซ้ำวันละครั้ง
+ *  3. อ่านรายละเอียดเฉพาะใบที่ต้องอ่าน (พร้อมกัน 2 ใบ พักระหว่างใบ · คิวรวมทุกฟอร์ม ใบที่ยังไม่เคยอ่านก่อน):
+ *     - ใบใหม่ → เพิ่ม · ใบที่ยังรออนุมัติ → อ่านซ้ำทุกชั่วโมง · ใบที่ปิดแล้ว → อ่านซ้ำวันละครั้ง
  *  4. ไฟล์แนบในฟอร์มและในความคิดเห็น → ดาวน์โหลดเก็บใน storage (R2) · ให้ AI อ่านต่อ (ai-read.ts)
  *  5. ใบที่ยังรออนุมัติแต่เก่ากว่า 60 วัน (หลุดจากช่วงลิสต์) → อ่านซ้ำวันละครั้ง
  *  6. ฟอร์มใหม่ที่ยังไม่มีเอกสารในเครื่อง → ดึงย้อนหลังตั้งแต่ปี 2020 (เฉพาะเมื่อตั้ง FEISHU_BACKFILL=true)
@@ -37,6 +37,7 @@ const MAX_READS_PER_RUN = 150;          // ที่เหลือรอบถ�
 const DEFAULT_BUDGET_MS = 5 * 60_000;
 const DB_SLOW_MS = 1_000;               // SELECT 1 ช้ากว่านี้ = ฐานข้อมูลเริ่มแน่น → หยุดรอบทันที
 const CLOSED_RECHECK_MS = DAY;
+const PENDING_RECHECK_MS = 60 * 60_000; // ใบค้าง: อ่านซ้ำทุกชั่วโมง (เท่า OA File Check) — ไม่ใช่ทุกรอบ ไม่งั้นกินโควตาจนใบใหม่ไม่ได้อ่าน
 const OLD_PENDING_PER_RUN = 40;
 const FILES_PER_RUN = 20;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -350,8 +351,13 @@ export function chunks(from: number, to: number, size = CHUNK_MS): [number, numb
 /** ใบนี้ต้องอ่านรายละเอียดรอบนี้ไหม */
 export function needsRead(seen: { status: string; checked_ms: number } | undefined, now: number): boolean {
   if (!seen) return true;
-  if (!DONE.has(seen.status)) return true;
+  if (!DONE.has(seen.status)) return now - seen.checked_ms >= PENDING_RECHECK_MS;
   return now - seen.checked_ms >= CLOSED_RECHECK_MS;
+}
+
+/** ลำดับการอ่าน: ใบที่ยังไม่เคยอ่านก่อน แล้วค่อยใบที่อ่านไว้นานที่สุด (ทุกฟอร์มรวมคิวเดียว ไม่มีฟอร์มไหนถูกทิ้ง) */
+export function readOrder<T extends { seen?: { checked_ms: number } }>(items: T[]): T[] {
+  return [...items].sort((a, b) => (a.seen ? a.seen.checked_ms : -1) - (b.seen ? b.seen.checked_ms : -1));
 }
 
 /* =====================================================================
@@ -716,8 +722,8 @@ async function pool<T>(items: T[], n: number, run: Run, fn: (x: T) => Promise<vo
   const worker = async () => {
     while (i < items.length && !shouldStop(run)) {
       const x = items[i++];
+      run.reads++; // จองโควตาก่อนอ่าน — คนงานอีกตัวจะได้เห็นทันที ไม่อ่านเกินโควตา
       await fn(x);
-      run.reads++;
       if (run.reads % 10 === 0 && (await dbSlow())) run.stopped = "ฐานข้อมูลตอบช้า — หยุดรอบนี้ไว้ก่อน";
       await sleep(READ_PAUSE_MS);
     }
@@ -731,7 +737,7 @@ async function pool<T>(items: T[], n: number, run: Run, fn: (x: T) => Promise<vo
 
 export type DirectSyncResult = {
   forms: number; listed: number; read: number; added: number; updated: number;
-  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string;
+  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string; queued: number;
 };
 
 export async function syncFeishuDirect(opts: { budgetMs?: number; source?: string; maxReads?: number } = {}): Promise<DirectSyncResult> {
@@ -740,7 +746,7 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   const run: Run = { deadline: started + (opts.budgetMs ?? DEFAULT_BUDGET_MS), reads: 0, maxReads: opts.maxReads ?? MAX_READS_PER_RUN, stopped: "" };
   const now = Date.now();
   const errors: string[] = [];
-  const r: DirectSyncResult = { forms: 0, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0, stopped: "" };
+  const r: DirectSyncResult = { forms: 0, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0, stopped: "", queued: 0 };
   if (await dbSlow()) {
     r.stopped = "ฐานข้อมูลตอบช้า — ข้ามรอบนี้";
     r.ms = Date.now() - started;
@@ -763,22 +769,39 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
     });
   };
 
+  // (2)(3) ใบที่สร้างใน 60 วันล่าสุด — ลิสต์ทุกฟอร์มก่อน (เรียก Feishu อย่างเดียว) แล้วอ่านตามคิวรวม
+  const queue: { code: string; f: Form; seen?: { status: string; checked_ms: number } }[] = [];
   for (const f of forms) {
-    if (shouldStop(run)) break;
+    if (Date.now() > run.deadline) break;
     try {
-      // (2)(3) ใบที่สร้างใน 60 วันล่าสุด — ทำก่อนย้อนหลังเสมอ
       for (const [a, b] of chunks(now - WINDOW_MS, now)) {
-        if (shouldStop(run)) break;
         const codes = await listInstanceCodes(f.code, a, b);
         r.listed += codes.length;
         codes.forEach((c) => listedAll.add(c));
         const seen = await seenMap(codes);
-        await readMany(codes.filter((c) => needsRead(seen.get(c), now)), f);
+        for (const c of codes) if (needsRead(seen.get(c), now)) queue.push({ code: c, f, seen: seen.get(c) });
       }
+    } catch (e) {
+      if (errors.length < 20) errors.push(`${f.name || f.code}: ${(e as Error).message}`);
+    }
+  }
+  r.queued = queue.length;
+  await pool(readOrder(queue), CONCURRENCY, run, async (x) => {
+    try {
+      const res = await syncOneInstance(x.code, x.f);
+      r.read++;
+      if (res === "added") r.added++; else r.updated++;
+    } catch (e) {
+      if (errors.length < 20) errors.push(`${x.f.name || x.f.code} ${x.code}: ${(e as Error).message}`);
+    }
+  });
 
-      // (6) ดึงย้อนหลังตั้งแต่ 2020 ทีละช่วง — เฉพาะเมื่อเปิด FEISHU_BACKFILL=true และฟอร์มยังไม่มีเอกสารในเครื่อง
+  // (6) ดึงย้อนหลังตั้งแต่ 2020 ทีละช่วง — เฉพาะเมื่อเปิด FEISHU_BACKFILL=true และฟอร์มยังไม่มีเอกสารในเครื่อง
+  for (const f of forms) {
+    if (!backfillEnabled() || shouldStop(run)) break;
+    try {
       const bfDone = backfill[f.code];
-      if (backfillEnabled() && (f.local === 0 || (bfDone !== undefined && bfDone < now - WINDOW_MS))) {
+      if (f.local === 0 || (bfDone !== undefined && bfDone < now - WINDOW_MS)) {
         let from = bfDone ?? BACKFILL_FROM;
         const until = now - WINDOW_MS;
         while (from < until && !shouldStop(run)) {
@@ -860,7 +883,7 @@ export function startFeishuDirectScheduler() {
       if (r.errors.length && r.read === 0 && r.listed === 0) await alert.reportFailure("feishu-sync", r.errors.join(" | "));
       else await alert.reportOk("feishu-sync");
       console.log(
-        `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
+        `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · ต้องอ่าน ${r.queued} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
           (r.backfilling.length ? ` · กำลังดึงย้อนหลัง: ${r.backfilling.join(", ")}` : "") +
           (r.stopped ? ` · หยุด: ${r.stopped}` : "") +
           (r.errors.length ? ` · error ${r.errors.length}: ${r.errors[0]}` : ""),
