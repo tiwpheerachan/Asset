@@ -748,3 +748,4 @@ CREATE TABLE IF NOT EXISTS oa_files (
   UNIQUE (instance_code, src_key)
 );
 CREATE INDEX IF NOT EXISTS oa_files_pending ON oa_files(id) WHERE storage_name IS NULL;
+CREATE INDEX IF NOT EXISTS oa_files_sha ON oa_files(sha256) WHERE ai_status IN ('done', 'pending');

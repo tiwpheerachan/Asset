@@ -162,4 +162,29 @@ describe("AI (Gemini) อ่านไฟล์แนบ OA", () => {
     const counts = await c.aiCheckCounts();
     assert.deepEqual([counts.done, counts.pending], [1, 1]);
   });
+
+  test("ไฟล์ซ้ำ (sha256 เดียวกัน) อ่านครั้งเดียว ที่เหลือใช้ผลเดิม", async () => {
+    process.env.OA_AI_READ_FULL = "true";
+    await h.db.prepare("DELETE FROM oa_files").run();
+    const ins = (k, sha, st = "pending", fin = null) => h.db.prepare(
+      `INSERT INTO oa_files (instance_code, src_key, name, mime, storage_name, sha256, ai_status, ai_final) VALUES ('I1', ?, ?, 'application/pdf', 'oa-a.pdf', ?, ?, ?::jsonb)`,
+    ).run(k, k + ".pdf", sha, st, fin);
+    await ins("old", "AAA", "done", JSON.stringify({ total: 9, seller: "เดิม" }));
+    await ins("dupOld", "AAA");        // ซ้ำกับที่อ่านแล้ว → ใช้ผลเดิม ไม่เรียก AI
+    await ins("n1", "BBB");
+    await ins("n2", "BBB");            // ซ้ำกันในรอบเดียวกัน → อ่านครั้งเดียว
+    await ins("n3", "CCC");
+    reply = () => ok({ doc_type: "Receipt", total: 5, items: [] });
+    const before = calls.length;
+    const r1 = await ai.aiReadTick();
+    assert.equal(calls.length - before, 2, "อ่าน BBB กับ CCC อย่างละครั้ง");
+    assert.equal(r1.reused, 1);
+    const r2 = await ai.aiReadTick();
+    assert.equal(calls.length - before, 2, "รอบสองไม่เรียก AI เพิ่ม");
+    const f = await h.db.prepare("SELECT src_key, ai_status, ai_final FROM oa_files ORDER BY id").all();
+    assert.ok(f.every((x) => x.ai_status === "done"), JSON.stringify(f.map((x) => x.ai_status)));
+    assert.equal(f.find((x) => x.src_key === "dupOld").ai_final.seller, "เดิม");
+    assert.equal(f.find((x) => x.src_key === "n2").ai_final.total, 5);
+    assert.ok(r2.reused >= 1);
+  });
 });

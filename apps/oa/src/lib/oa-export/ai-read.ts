@@ -180,11 +180,30 @@ async function markError(id: number, error: string, retry: boolean): Promise<voi
     .run(error.slice(0, 300), retry, MAX_TRIES, id);
 }
 
-export type AiTickResult = { read: number; done: number; failed: number; skipped: number; busy: boolean; trialLeft: number | null };
+export type AiTickResult = { read: number; done: number; failed: number; skipped: number; busy: boolean; trialLeft: number | null; reused: number };
+
+/**
+ * ไฟล์เดียวกัน (sha256 เดียวกัน) แนบหลายที่/หลายใบ → ใช้ผลที่อ่านแล้ว ไม่ส่งให้ AI อ่านซ้ำ (แบบเดียวกับ OA File Check)
+ * คืนรหัสเอกสารที่ได้ผลเพิ่ม เพื่ออัปเดตไฟล์ในเอกสาร
+ */
+export async function reuseDone(): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `UPDATE oa_files p SET ai_status = 'done', ai_final = d.ai_final, ai_error = NULL
+         FROM (SELECT DISTINCT ON (sha256) sha256, ai_final FROM oa_files
+                WHERE ai_status = 'done' AND sha256 <> '' ORDER BY sha256, id) d
+        WHERE p.ai_status = 'pending' AND p.sha256 = d.sha256
+        RETURNING p.instance_code`,
+    )
+    .all<{ instance_code: string }>();
+  return [...new Set(rows.map((r) => r.instance_code))];
+}
 
 /** หนึ่งรอบของงานอ่านไฟล์ */
 export async function aiReadTick(limit = FILES_PER_RUN): Promise<AiTickResult> {
-  const out: AiTickResult = { read: 0, done: 0, failed: 0, skipped: 0, busy: false, trialLeft: null };
+  const out: AiTickResult = { read: 0, done: 0, failed: 0, skipped: 0, busy: false, trialLeft: null, reused: 0 };
+  const reusedCodes = await reuseDone();
+  out.reused = reusedCodes.length;
   if (!fullMode()) {
     // โหมดทดลอง: นับไฟล์ที่ AI อ่านไปแล้ว (สำเร็จ/ไม่สำเร็จ) ครบโควตา = หยุด
     const used = await db.prepare(`SELECT COUNT(*)::int AS n FROM oa_files WHERE ai_status IN ('done', 'error')`).get<{ n: number }>();
@@ -194,11 +213,16 @@ export async function aiReadTick(limit = FILES_PER_RUN): Promise<AiTickResult> {
   }
   const rows = await db
     .prepare(
-      `SELECT id::int AS id, instance_code, mime, storage_name FROM oa_files
+      `SELECT id::int AS id, instance_code, mime, storage_name, sha256 FROM oa_files
         WHERE ai_status = 'pending' AND storage_name IS NOT NULL ORDER BY id DESC LIMIT ?`,
     )
-    .all<{ id: number; instance_code: string; mime: string; storage_name: string }>(limit);
-  const codes = new Set<string>();
+    .all<{ id: number; instance_code: string; mime: string; storage_name: string; sha256: string }>(limit * 3)
+    // ไฟล์ซ้ำในรอบเดียวกัน: อ่านแค่ไฟล์แรก ที่เหลือได้ผลจาก reuseDone รอบหน้า
+    .then((all) => {
+      const seen = new Set<string>();
+      return all.filter((f) => !f.sha256 || (seen.has(f.sha256) ? false : (seen.add(f.sha256), true))).slice(0, limit);
+    });
+  const codes = new Set<string>(reusedCodes);
   let i = 0;
   const worker = async () => {
     while (i < rows.length && !out.busy) {
@@ -250,8 +274,8 @@ export function startAiReadScheduler() {
     try {
       const r = await aiReadTick();
       await alert.reportOk("ai-read");
-      if (r.read || r.skipped) {
-        console.log(`[ai-read] อ่าน ${r.read} · ได้ผล ${r.done} · ไม่สำเร็จ ${r.failed} · ข้าม ${r.skipped}${r.busy ? " · Gemini ไม่ว่าง รอรอบหน้า" : ""}${r.trialLeft != null ? ` · โหมดทดลอง เหลือ ${Math.max(0, r.trialLeft - r.read)} ไฟล์` : ""}`);
+      if (r.read || r.skipped || r.reused) {
+        console.log(`[ai-read] อ่าน ${r.read} · ได้ผล ${r.done} · ใช้ผลไฟล์ซ้ำ ${r.reused} ใบ · ไม่สำเร็จ ${r.failed} · ข้าม ${r.skipped}${r.busy ? " · Gemini ไม่ว่าง รอรอบหน้า" : ""}${r.trialLeft != null ? ` · โหมดทดลอง เหลือ ${Math.max(0, r.trialLeft - r.read)} ไฟล์` : ""}`);
       }
     } catch (e) {
       console.error("[ai-read] ผิดพลาด", e);
