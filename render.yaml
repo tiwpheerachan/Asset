@@ -72,7 +72,8 @@ services:
       - key: S3_SECRET_ACCESS_KEY
         sync: false
       # ---------- ส่งเอกสาร OA ที่อนุมัติแล้วเข้า ONEBOOK (คิวนำเข้ารอฝ่ายบัญชีตรวจ) ----------
-      # URL ของ Supabase ของ ONEBOOK + service role key · ONEBOOK_AUTO_POST=false = ปิดการส่งอัตโนมัติ
+      # URL ของ Supabase ของ ONEBOOK + service role key (ใส่แล้ว = กดส่งทีละใบจากหน้าลงบัญชีได้)
+      # ส่งอัตโนมัติเมื่ออนุมัติ: ตั้ง ONEBOOK_AUTO_POST=true หลังทดลองส่งแล้วฝ่ายบัญชีใน ONEBOOK ยืนยันว่าใช้ได้
       - key: ONEBOOK_SUPABASE_URL
         sync: false
       - key: ONEBOOK_SERVICE_KEY

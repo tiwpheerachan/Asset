@@ -13,7 +13,7 @@ import { aiTotalOf, formAmountOf, getConfig, markPosted } from "./store";
  * - เฉพาะใบที่มียอดเงิน > 0 · ไม่ส่งใบที่ถูกยกเลิก · ไม่ส่งซ้ำ (มีแถว oa_accounting แล้ว = ข้าม)
  * - ฟอร์มที่ตั้งเป็น "ไม่ใช่งานบัญชี" ในหน้าลงบัญชี (ตั้งรายการไว้แล้วแต่ไม่มีฟอร์มนี้) = ข้าม
  *
- * ปิดได้ด้วย ONEBOOK_AUTO_POST=false
+ * ปิดอยู่จนกว่าจะตั้ง ONEBOOK_AUTO_POST=true — ใส่แค่ค่าเชื่อมต่อ = ทดลองกดส่งทีละใบจากหน้าลงบัญชีได้ แต่ยังไม่ส่งเอง
  */
 
 const CURSOR_KEY = "onebook_auto_cursor";
@@ -22,7 +22,7 @@ const PER_RUN = 50;
 const APPROVED = "已通过";
 
 export function autoPostEnabled(): boolean {
-  return onebookReady() && process.env.ONEBOOK_AUTO_POST !== "false";
+  return onebookReady() && process.env.ONEBOOK_AUTO_POST === "true";
 }
 
 async function metaGet(key: string): Promise<string | null> {
@@ -111,7 +111,7 @@ export function startOnebookAutoPostScheduler() {
   const g = globalThis as { __onebookAutoTimer?: NodeJS.Timeout; __onebookAutoRunning?: boolean };
   if (g.__onebookAutoTimer) return;
   if (!autoPostEnabled()) {
-    console.log(onebookReady() ? "[onebook] ส่งอัตโนมัติปิดอยู่: ONEBOOK_AUTO_POST=false" : "[onebook] ส่งอัตโนมัติปิดอยู่: ยังไม่ได้ตั้ง ONEBOOK_SUPABASE_URL / ONEBOOK_SERVICE_KEY");
+    console.log(onebookReady() ? "[onebook] ส่งอัตโนมัติปิดอยู่ (ยังไม่ได้ตั้ง ONEBOOK_AUTO_POST=true) — กดส่งทีละใบจากหน้าลงบัญชีได้" : "[onebook] ส่งอัตโนมัติปิดอยู่: ยังไม่ได้ตั้ง ONEBOOK_SUPABASE_URL / ONEBOOK_SERVICE_KEY");
     return;
   }
   const tick = async () => {

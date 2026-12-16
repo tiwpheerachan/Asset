@@ -29,7 +29,9 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
   before(async () => {
     process.env.ONEBOOK_SUPABASE_URL = "https://onebook.test";
     process.env.ONEBOOK_SERVICE_KEY = "test-key";
-    delete process.env.ONEBOOK_AUTO_POST;
+    process.env.ONEBOOK_AUTO_POST = "true";
+    process.env.API_KEY = "test-api-key";
+    process.env.APP_BASE_URL = "https://oa.test";
     global.fetch = async (url, init) => {
       const u = String(url);
       if (u.startsWith("https://onebook.test/rest/v1/ai_import_jobs")) {
@@ -119,10 +121,38 @@ describe("ส่งเอกสารที่อนุมัติแล้ว�
     assert.equal(r.skipped, 1);
   });
 
-  test("ปิดได้ด้วย ONEBOOK_AUTO_POST=false", () => {
+  test("ส่งอัตโนมัติปิดอยู่ จนกว่าจะตั้ง ONEBOOK_AUTO_POST=true", () => {
+    delete process.env.ONEBOOK_AUTO_POST;
+    assert.equal(a.autoPostEnabled(), false);
     process.env.ONEBOOK_AUTO_POST = "false";
     assert.equal(a.autoPostEnabled(), false);
-    delete process.env.ONEBOOK_AUTO_POST;
+    process.env.ONEBOOK_AUTO_POST = "true";
     assert.equal(a.autoPostEnabled(), true);
+  });
+
+  test("ลิงก์ไฟล์แนบสำหรับ ONEBOOK: เปิดได้ด้วยลายเซ็น แก้ id/หมดอายุ = เปิดไม่ได้", () => {
+    const l = require("../.test-build/lib/onebook/file-link.js");
+    assert.equal(l.fileIdOf("/api/oa-files/f12"), "f12");
+    assert.equal(l.fileIdOf("https://x/api/export/v1/files/345"), "345");
+    assert.equal(l.fileIdOf("nope"), null);
+    const now = Date.UTC(2026, 11, 16);
+    const u = new URL(l.signedFileUrl("/api/oa-files/f12", now));
+    assert.equal(u.origin + u.pathname, "https://oa.test/api/oa-files/f12");
+    const exp = u.searchParams.get("exp"), sig = u.searchParams.get("sig");
+    assert.equal(l.verifyFileSig("f12", exp, sig, now), true);
+    assert.equal(l.verifyFileSig("f13", exp, sig, now), false, "ใช้ลายเซ็นเปิดไฟล์อื่นไม่ได้");
+    assert.equal(l.verifyFileSig("f12", String(Number(exp) + 1), sig, now), false);
+    assert.equal(l.verifyFileSig("f12", exp, sig, now + 91 * 86400_000), false, "หมดอายุ 90 วัน");
+    assert.equal(l.verifyFileSig("f12", exp, null, now), false);
+  });
+
+  test("ข้อมูลที่ส่งไป ONEBOOK มีลิงก์ไฟล์ที่เปิดได้", async () => {
+    await put(`${F}:D`, { status: "审批中", fields: { 金额: "90" } });
+    await put(`${F}:D`, { status: "已通过", fields: { 金额: "90" }, attachments: { files: [{ name: "r.pdf", download: "/api/oa-files/f7" }] } });
+    await h.db.prepare("DELETE FROM app_meta WHERE key = 'oa_accounting_config'").run();
+    await a.autoPostApproved();
+    const f = posted.at(-1).extracted.files[0];
+    assert.equal(f.name, "r.pdf");
+    assert.match(f.url, /^https:\/\/oa\.test\/api\/oa-files\/f7\?exp=\d+&sig=/);
   });
 });

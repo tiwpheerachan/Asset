@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "../db";
 import type { OaDoc } from "../oa-export/client";
 import { onebookReady, postImportJob, discardImportJob } from "../onebook/client";
+import { signedFileUrl } from "../onebook/file-link";
 
 /**
  * ชั้นลงบัญชี: พนักงานบัญชีตรวจเอกสาร OA (เทียบยอดที่ AI อ่าน) แล้วโพสต์เข้า ONEBOOK
@@ -137,7 +138,7 @@ export async function markPosted(oaKey: string, formCode: string, amount: number
         oa_key: oaKey, serial: oa.serial, form: oa.form_name, status: oa.status,
         applicant: oa.fields?.["发起人"] ?? null, amount, ai: firstAi,
         fields: oa.fields,
-        files: files.map((f) => ({ name: f.name, download: f.download, ai: f.ai?.final ?? null })),
+        files: files.map((f) => ({ name: f.name, url: signedFileUrl(f.download), ai: f.ai?.final ?? null })),
       },
     });
   }
