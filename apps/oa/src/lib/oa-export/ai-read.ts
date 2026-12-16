@@ -12,6 +12,7 @@ import { refreshDocFiles } from "./feishu-direct";
  *
  * สถานะไฟล์ (oa_files.ai_status): pending → done | error · skip = ไม่ต้องอ่าน
  * ตั้งค่า: GEMINI_API_KEY · รุ่น GEMINI_MODEL (ค่าเริ่ม gemini-3.1-flash-lite) · ปิดได้ด้วย OA_AI_READ=false
+ * โหมดทดลอง (ค่าเริ่ม): อ่านรวมแค่ TRIAL_FILES ไฟล์แล้วหยุด → ตรวจผลก่อน · ตั้ง OA_AI_READ_FULL=true = อ่านทุกไฟล์ที่รอ
  */
 
 export const DEFAULT_MODEL = "gemini-3.1-flash-lite";
@@ -19,6 +20,11 @@ const FILES_PER_RUN = 20;
 const CONCURRENCY = 2;
 const MAX_INLINE_BYTES = 14 * 1024 * 1024; // base64 แล้วต้องไม่เกินขีด 20 MB ต่อคำขอ
 const MAX_TRIES = 3;
+export const TRIAL_FILES = 5;
+
+export function fullMode(): boolean {
+  return process.env.OA_AI_READ_FULL === "true";
+}
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 
 export function aiModel(): string {
@@ -174,11 +180,18 @@ async function markError(id: number, error: string, retry: boolean): Promise<voi
     .run(error.slice(0, 300), retry, MAX_TRIES, id);
 }
 
-export type AiTickResult = { read: number; done: number; failed: number; skipped: number; busy: boolean };
+export type AiTickResult = { read: number; done: number; failed: number; skipped: number; busy: boolean; trialLeft: number | null };
 
 /** หนึ่งรอบของงานอ่านไฟล์ */
 export async function aiReadTick(limit = FILES_PER_RUN): Promise<AiTickResult> {
-  const out: AiTickResult = { read: 0, done: 0, failed: 0, skipped: 0, busy: false };
+  const out: AiTickResult = { read: 0, done: 0, failed: 0, skipped: 0, busy: false, trialLeft: null };
+  if (!fullMode()) {
+    // โหมดทดลอง: นับไฟล์ที่ AI อ่านไปแล้ว (สำเร็จ/ไม่สำเร็จ) ครบโควตา = หยุด
+    const used = await db.prepare(`SELECT COUNT(*)::int AS n FROM oa_files WHERE ai_status IN ('done', 'error')`).get<{ n: number }>();
+    out.trialLeft = Math.max(0, TRIAL_FILES - (used?.n ?? 0));
+    limit = Math.min(limit, out.trialLeft);
+    if (limit <= 0) return out;
+  }
   const rows = await db
     .prepare(
       `SELECT id::int AS id, instance_code, mime, storage_name FROM oa_files
@@ -238,7 +251,7 @@ export function startAiReadScheduler() {
       const r = await aiReadTick();
       await alert.reportOk("ai-read");
       if (r.read || r.skipped) {
-        console.log(`[ai-read] อ่าน ${r.read} · ได้ผล ${r.done} · ไม่สำเร็จ ${r.failed} · ข้าม ${r.skipped}${r.busy ? " · Gemini ไม่ว่าง รอรอบหน้า" : ""}`);
+        console.log(`[ai-read] อ่าน ${r.read} · ได้ผล ${r.done} · ไม่สำเร็จ ${r.failed} · ข้าม ${r.skipped}${r.busy ? " · Gemini ไม่ว่าง รอรอบหน้า" : ""}${r.trialLeft != null ? ` · โหมดทดลอง เหลือ ${Math.max(0, r.trialLeft - r.read)} ไฟล์` : ""}`);
       }
     } catch (e) {
       console.error("[ai-read] ผิดพลาด", e);
@@ -250,5 +263,5 @@ export function startAiReadScheduler() {
   g.__aiReadTimer = setInterval(tick, 10 * 60_000);
   g.__aiReadTimer.unref?.();
   setTimeout(tick, 180_000).unref?.();
-  console.log(`[ai-read] เริ่มตัวตั้งเวลา ทุก 10 นาที · รุ่น ${aiModel()}`);
+  console.log(`[ai-read] เริ่มตัวตั้งเวลา ทุก 10 นาที · รุ่น ${aiModel()}${fullMode() ? "" : ` · โหมดทดลอง อ่านแค่ ${TRIAL_FILES} ไฟล์ (เปิดเต็ม: OA_AI_READ_FULL=true)`}`);
 }
