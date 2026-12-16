@@ -28,7 +28,7 @@ export default async function AiCheckPage() {
           <thead className="bg-gray-50 text-left text-gray-500">
             <tr>
               {["เลขที่ OA", "ฟอร์ม", "ไฟล์", "ยอดในฟอร์ม", "AI: ยอดรวม", "AI: ภาษี", "AI: ผู้ขาย", "AI: เลขที่", "AI: วันที่", "AI: ประเภท", "รายการ", "ไม่มั่นใจ / error"].map((h) => (
-                <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>
+                <th key={h} scope="col" className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>
               ))}
             </tr>
           </thead>
