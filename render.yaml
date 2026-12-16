@@ -71,6 +71,12 @@ services:
         sync: false
       - key: S3_SECRET_ACCESS_KEY
         sync: false
+      # ---------- ส่งเอกสาร OA ที่อนุมัติแล้วเข้า ONEBOOK (คิวนำเข้ารอฝ่ายบัญชีตรวจ) ----------
+      # URL ของ Supabase ของ ONEBOOK + service role key · ONEBOOK_AUTO_POST=false = ปิดการส่งอัตโนมัติ
+      - key: ONEBOOK_SUPABASE_URL
+        sync: false
+      - key: ONEBOOK_SERVICE_KEY
+        sync: false
       # ---------- ดึงเอกสาร OA จาก Export API อัตโนมัติ (prod ซิงก์เอง) ----------
       # Export API URL (ไม่ลับ) · KEY + SYNC_SECRET ต้องวางค่าเองใน Render (sync: false)
       - key: OA_EXPORT_URL
