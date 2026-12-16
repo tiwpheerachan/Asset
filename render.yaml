@@ -78,6 +78,10 @@ services:
         sync: false
       - key: ONEBOOK_SYNC_KEY
         sync: false
+      # ---------- AI (Gemini) อ่านไฟล์แนบ — ใบแจ้งหนี้/ใบเสร็จ (lib/oa-export/ai-read.ts) ----------
+      # key เดียวกับ OA File Check · GEMINI_MODEL ว่าง = gemini-3.1-flash-lite · OA_AI_READ=false = ปิด
+      - key: GEMINI_API_KEY
+        sync: false
       # ---------- ดึงเอกสาร OA จาก Export API อัตโนมัติ (prod ซิงก์เอง) ----------
       # Export API URL (ไม่ลับ) · KEY + SYNC_SECRET ต้องวางค่าเองใน Render (sync: false)
       - key: OA_EXPORT_URL
