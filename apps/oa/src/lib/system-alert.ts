@@ -21,7 +21,7 @@ import type { User } from "./types";
  * การแจ้งเตือนต้องไม่ทำให้งานหลักพังเพิ่ม — ทุก error ของการส่งถูกกลืนแล้วเขียน log
  */
 
-export type AlertSource = "backup" | "manager-sync" | "oa-sync" | "feishu-sync" | "onebook" | "notify" | "reminder";
+export type AlertSource = "backup" | "manager-sync" | "oa-sync" | "feishu-sync" | "onebook" | "ai-read" | "notify" | "reminder";
 
 const LABEL: Record<AlertSource, string> = {
   backup: "สำรองข้อมูลอัตโนมัติ",
@@ -29,6 +29,7 @@ const LABEL: Record<AlertSource, string> = {
   "oa-sync": "ซิงก์เอกสาร OA (Feishu)",
   "feishu-sync": "ดึงเอกสาร OA จาก Feishu โดยตรง",
   onebook: "ส่งเอกสาร OA ที่อนุมัติแล้วเข้า ONEBOOK",
+  "ai-read": "AI อ่านไฟล์แนบเอกสาร OA (Gemini)",
   notify: "ส่งแจ้งเตือนถึงผู้ใช้ (Lark/อีเมล)",
   reminder: "ตรวจงานค้างและทวงงาน",
 };

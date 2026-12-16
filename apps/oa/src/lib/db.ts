@@ -295,4 +295,7 @@ setTimeout(() => {
   import("./accounting/auto-post")
     .then((m) => m.startOnebookAutoPostScheduler())
     .catch((e) => console.error("[onebook] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
+  import("./oa-export/ai-read")
+    .then((m) => m.startAiReadScheduler())
+    .catch((e) => console.error("[ai-read] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
 }, 5_000).unref?.();
