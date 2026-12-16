@@ -146,4 +146,20 @@ describe("AI (Gemini) อ่านไฟล์แนบ OA", () => {
     const r3 = await ai.aiReadTick();
     assert.equal(r3.read, 3, "เปิดเต็มแล้วอ่านที่เหลือ");
   });
+
+  test("หน้าตรวจผล AI: ไฟล์ที่อ่านแล้ว พร้อมเลขที่ OA และยอดในฟอร์ม", async () => {
+    const c = require("../.test-build/lib/oa-export/ai-check.js");
+    await h.db.prepare("DELETE FROM oa_files").run();
+    await h.db.prepare("UPDATE feishu_records SET fields = fields || ?::jsonb WHERE record_id = 'fs:I1'")
+      .run(JSON.stringify({ serial: "S-1", form_name: "ขอซื้อ", approval: { instance_code: "I1" } }));
+    await h.db.prepare(`INSERT INTO oa_files (instance_code, src_key, name, mime, storage_name, ai_status, ai_final) VALUES ('I1', 'x', 'inv.pdf', 'application/pdf', 'oa-a.pdf', 'done', ?::jsonb)`)
+      .run(JSON.stringify({ total: 107, seller: "ร้าน A" }));
+    await h.db.prepare(`INSERT INTO oa_files (instance_code, src_key, name, mime, storage_name, ai_status) VALUES ('I1', 'y', 'w.pdf', 'application/pdf', 'oa-a.pdf', 'pending')`).run();
+    const rows = await c.aiCheckRows(10);
+    assert.equal(rows.length, 1, "เฉพาะที่อ่านแล้ว");
+    assert.equal(rows[0].serial, "S-1");
+    assert.equal(rows[0].ai.seller, "ร้าน A");
+    const counts = await c.aiCheckCounts();
+    assert.deepEqual([counts.done, counts.pending], [1, 1]);
+  });
 });
