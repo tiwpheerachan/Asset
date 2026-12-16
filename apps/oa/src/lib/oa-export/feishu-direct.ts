@@ -13,7 +13,8 @@ import { namesOf, thTime, ZH_STATUS } from "./live";
  *     จับคู่กับตารางเดิม (รวมฟอร์มที่โหลดจาก Excel "upload:<ชื่อ>") ด้วยชื่อฟอร์ม — matchLocalTable
  *  2. ลิสต์ใบที่ "สร้าง" ใน 60 วันล่าสุด (Feishu กรองตามเวลาสร้าง แบ่งช่วงละ 30 วัน หน้าละ 100)
  *  3. อ่านรายละเอียดเฉพาะใบที่ต้องอ่าน (พร้อมกัน 2 ใบ พักระหว่างใบ · คิวรวมทุกฟอร์ม ใบที่ยังไม่เคยอ่านก่อน):
- *     - ใบใหม่ → เพิ่ม · ใบที่ยังรออนุมัติ → อ่านซ้ำทุกชั่วโมง · ใบที่ปิดแล้ว → อ่านซ้ำวันละครั้ง
+ *     - ใบใหม่ → เพิ่ม · ใบที่ยังรออนุมัติ → อ่านซ้ำทุกชั่วโมง · ใบที่จบแล้วและเคยดึงแล้ว → ไม่ดึงซ้ำ
+ *     - ใบที่มีในเครื่องจาก OA File Check แล้วและจบแล้ว → ไม่อ่าน (markKnownLocal)
  *  4. ไฟล์แนบในฟอร์มและในความคิดเห็น → ดาวน์โหลดเก็บใน storage (R2) · ให้ AI อ่านต่อ (ai-read.ts)
  *  5. ใบที่ยังรออนุมัติแต่เก่ากว่า 60 วัน (หลุดจากช่วงลิสต์) → อ่านซ้ำวันละครั้ง
  *  6. ฟอร์มใหม่ที่ยังไม่มีเอกสารในเครื่อง → ดึงย้อนหลังตั้งแต่ปี 2020 (เฉพาะเมื่อตั้ง FEISHU_BACKFILL=true)
@@ -352,7 +353,44 @@ export function chunks(from: number, to: number, size = CHUNK_MS): [number, numb
 export function needsRead(seen: { status: string; checked_ms: number } | undefined, now: number): boolean {
   if (!seen) return true;
   if (!DONE.has(seen.status)) return now - seen.checked_ms >= PENDING_RECHECK_MS;
-  return now - seen.checked_ms >= CLOSED_RECHECK_MS;
+  return false; // ใบที่จบแล้วและเคยดึงแล้ว ไม่ดึงซ้ำ
+}
+
+/** สถานะในเครื่อง (ภาษาจีนแบบ Lark) → สถานะ Feishu · ใบที่ยังรออนุมัติคืน PENDING */
+export function localToLark(status: string | null | undefined): string {
+  const s = status ?? "";
+  if (/审批中|待审批/.test(s)) return "PENDING";
+  if (/已通过|通过/.test(s)) return "APPROVED";
+  if (/已拒绝|拒绝/.test(s)) return "REJECTED";
+  if (/撤回|撤销|取消/.test(s)) return "CANCELED";
+  if (/删除/.test(s)) return "DELETED";
+  return "PENDING";
+}
+
+/**
+ * ใบที่มีในเครื่องอยู่แล้ว (จาก OA File Check) แต่ยังไม่เคยดึงตรง → จดว่าเคยเห็นแล้ว ไม่ต้องอ่านรายละเอียดซ้ำ
+ * ใบที่จบแล้ว = ข้ามถาวร · ใบที่ยังรออนุมัติ = ให้อ่าน (สถานะอาจเปลี่ยน) แล้วอ่านซ้ำทุกชั่วโมง
+ * หาได้เฉพาะแถวที่มี instance code (approval.instance_code / fields.instance_code) — ใช้ index ทั้งคู่
+ */
+async function markKnownLocal(codes: string[], approvalCode: string, now: number): Promise<number> {
+  if (!codes.length) return 0;
+  const rows = await db
+    .prepare(
+      `SELECT fields->'approval'->>'instance_code' AS c, r_status FROM feishu_records WHERE fields->'approval'->>'instance_code' = ANY(?::text[])
+       UNION ALL
+       SELECT fields->'fields'->>'instance_code' AS c, r_status FROM feishu_records WHERE fields->'fields'->>'instance_code' = ANY(?::text[])`,
+    )
+    .all<{ c: string; r_status: string | null }>(codes, codes);
+  let n = 0;
+  for (const row of rows) {
+    const lark = localToLark(row.r_status);
+    if (!DONE.has(lark)) continue;
+    await db
+      .prepare(`INSERT INTO oa_feishu_seen (instance_code, approval_code, status, checked_ms) VALUES (?, ?, ?, ?) ON CONFLICT (instance_code) DO NOTHING`)
+      .run(row.c, approvalCode, lark, now);
+    n++;
+  }
+  return n;
 }
 
 /** ลำดับการอ่าน: ใบที่ยังไม่เคยอ่านก่อน แล้วค่อยใบที่อ่านไว้นานที่สุด (ทุกฟอร์มรวมคิวเดียว ไม่มีฟอร์มไหนถูกทิ้ง) */
@@ -737,7 +775,7 @@ async function pool<T>(items: T[], n: number, run: Run, fn: (x: T) => Promise<vo
 
 export type DirectSyncResult = {
   forms: number; listed: number; read: number; added: number; updated: number;
-  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string; queued: number;
+  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string; queued: number; skippedLocal: number;
 };
 
 export async function syncFeishuDirect(opts: { budgetMs?: number; source?: string; maxReads?: number } = {}): Promise<DirectSyncResult> {
@@ -746,7 +784,7 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   const run: Run = { deadline: started + (opts.budgetMs ?? DEFAULT_BUDGET_MS), reads: 0, maxReads: opts.maxReads ?? MAX_READS_PER_RUN, stopped: "" };
   const now = Date.now();
   const errors: string[] = [];
-  const r: DirectSyncResult = { forms: 0, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0, stopped: "", queued: 0 };
+  const r: DirectSyncResult = { forms: 0, listed: 0, read: 0, added: 0, updated: 0, backfilling: [], filesOk: 0, filesFailed: 0, errors, ms: 0, stopped: "", queued: 0, skippedLocal: 0 };
   if (await dbSlow()) {
     r.stopped = "ฐานข้อมูลตอบช้า — ข้ามรอบนี้";
     r.ms = Date.now() - started;
@@ -778,7 +816,11 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
         const codes = await listInstanceCodes(f.code, a, b);
         r.listed += codes.length;
         codes.forEach((c) => listedAll.add(c));
-        const seen = await seenMap(codes);
+        let seen = await seenMap(codes);
+        const unseen = codes.filter((c) => !seen.has(c));
+        const known = await markKnownLocal(unseen, f.code, now);
+        r.skippedLocal += known;
+        if (known) seen = await seenMap(codes);
         for (const c of codes) if (needsRead(seen.get(c), now)) queue.push({ code: c, f, seen: seen.get(c) });
       }
     } catch (e) {
@@ -883,7 +925,7 @@ export function startFeishuDirectScheduler() {
       if (r.errors.length && r.read === 0 && r.listed === 0) await alert.reportFailure("feishu-sync", r.errors.join(" | "));
       else await alert.reportOk("feishu-sync");
       console.log(
-        `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · ต้องอ่าน ${r.queued} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
+        `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · มีในเครื่องแล้ว(จบแล้ว) ${r.skippedLocal} · ต้องอ่าน ${r.queued} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
           (r.backfilling.length ? ` · กำลังดึงย้อนหลัง: ${r.backfilling.join(", ")}` : "") +
           (r.stopped ? ` · หยุด: ${r.stopped}` : "") +
           (r.errors.length ? ` · error ${r.errors.length}: ${r.errors[0]}` : ""),

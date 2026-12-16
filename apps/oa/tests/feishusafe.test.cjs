@@ -162,6 +162,24 @@ describe("ดึงตรงจาก Feishu: เอกสารจาก Excel 
     assert.ok(row, "ใบใหม่ถูกอ่านก่อนใบค้าง");
   });
 
+  test("ใบที่มีในเครื่องแล้วและจบแล้ว → ไม่อ่านรายละเอียดซ้ำ", async () => {
+    await h.db.prepare(`UPDATE oa_feishu_seen SET checked_ms = ?`).run(Date.now()); // ใบอื่นเพิ่งอ่าน ไม่ถึงรอบ
+    await h.db
+      .prepare(`INSERT INTO feishu_records (table_id, record_id, fields, modified_time, origin, synced_at) VALUES (?, ?, ?::jsonb, 1, 'lark', utc_now_text())`)
+      .run(UP, `${UP}:DONE1`, JSON.stringify({ oa_key: `${UP}:DONE1`, form_code: UP, serial: "DONE1", status: "已通过", fields: { 申请编号: "DONE1", 申请状态: "已通过" }, approval: { instance_code: "IDONE" } }));
+    byCode.IDONE = mk("IDONE", "DONE1", "APPROVED");
+    listed = ["IDONE"];
+    calls.list = 0;
+    const before = calls.detail;
+    const r = await d.syncFeishuDirect({ source: "test", maxReads: 10 });
+    assert.equal(r.skippedLocal, 1, JSON.stringify(r));
+    assert.equal(r.read, 0);
+    assert.equal(calls.detail, before, "ไม่เรียกอ่านรายละเอียด");
+    const r2 = await d.syncFeishuDirect({ source: "test", maxReads: 10 });
+    assert.equal(r2.read, 0, "รอบถัดไปก็ไม่อ่าน");
+    assert.equal(r2.skippedLocal, 0, "จดไว้แล้ว ไม่ต้องค้นซ้ำ");
+  });
+
   test("event ของใบที่ไม่รู้ฟอร์ม → เข้าตารางฟอร์ม Excel ที่จับคู่ไว้", async () => {
     byCode.I9 = mk("I9", "S9");
     assert.equal(await d.syncOneInstance("I9"), "added");
