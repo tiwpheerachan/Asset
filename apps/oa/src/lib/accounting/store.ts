@@ -7,8 +7,9 @@ import { onebookReady, postImportJob, discardImportJob } from "../onebook/client
  * ชั้นลงบัญชี: พนักงานบัญชีตรวจเอกสาร OA (เทียบยอดที่ AI อ่าน) แล้วโพสต์เข้า ONEBOOK
  * เก็บสถานะใน oa_accounting · อ้างข้อมูลเอกสารจาก feishu_records (อ่านอย่างเดียว)
  *
- * ยังไม่เขียนลง ONEBOOK จริงในขั้นนี้ (ต้องแมป schema ONEBOOK ก่อน) — onebook_ref ว่างไว้
- * post = บันทึกการตัดสินใจ "ลงบัญชีแล้ว" ในฝั่ง OA ซึ่งถอน/ย้อนได้
+ * โพสต์ = ส่งเข้าคิวนำเข้าของ ONEBOOK (ai_import_jobs status "review") เมื่อตั้ง ONEBOOK_* แล้ว
+ * ถ้ายังไม่ได้ตั้ง = บันทึกการตัดสินใจ "ลงบัญชีแล้ว" ฝั่ง OA อย่างเดียว (onebook_ref ว่าง) ซึ่งถอน/ย้อนได้
+ * เอกสารที่อนุมัติแล้วถูกส่งอัตโนมัติด้วย (auto-post.ts)
  */
 
 const CONFIG_KEY = "oa_accounting_config";
@@ -106,7 +107,7 @@ export async function queue(
 async function upsert(oaKey: string, formCode: string, patch: Record<string, unknown>): Promise<void> {
   const cols = ["oa_key", "form_code", ...Object.keys(patch)];
   const vals = [oaKey, formCode, ...Object.values(patch)];
-  const ph = vals.map((_, i) => `$${i + 1}`);
+  const ph = vals.map(() => "?"); // wrapper ของเราใช้ ? (เดิมใช้ $1 → พังทุกครั้งที่กดตรวจ/ลงบัญชี)
   const upd = Object.keys(patch).map((k) => `${k} = EXCLUDED.${k}`).concat("updated_at = utc_now_text()").join(", ");
   await db
     .prepare(`INSERT INTO oa_accounting (${cols.join(", ")}) VALUES (${ph.join(", ")}) ON CONFLICT (oa_key) DO UPDATE SET ${upd}`)

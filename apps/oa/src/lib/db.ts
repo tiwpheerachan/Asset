@@ -292,4 +292,7 @@ setTimeout(() => {
   import("./oa-export/feishu-direct")
     .then((m) => m.startFeishuDirectScheduler())
     .catch((e) => console.error("[feishu-sync] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
+  import("./accounting/auto-post")
+    .then((m) => m.startOnebookAutoPostScheduler())
+    .catch((e) => console.error("[onebook] เริ่มตัวตั้งเวลาไม่สำเร็จ", e));
 }, 5_000).unref?.();
