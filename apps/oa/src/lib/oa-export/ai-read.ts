@@ -237,7 +237,16 @@ export async function reuseDone(): Promise<string[]> {
         RETURNING p.instance_code`,
     )
     .all<{ instance_code: string }>();
-  return [...new Set(rows.map((r) => r.instance_code))];
+  // ไฟล์ที่ OA File Check เคยอ่านแล้ว (sha256 ตรงกัน) → ใช้ผลนั้น ไม่ต้องจ่ายค่าอ่านซ้ำ
+  const legacy = await db
+    .prepare(
+      `UPDATE oa_files p SET ai_status = 'done', ai_final = l.final, ai_error = NULL
+         FROM oa_legacy_ai l
+        WHERE p.ai_status = 'pending' AND p.sha256 <> '' AND p.sha256 = l.sha256
+        RETURNING p.instance_code`,
+    )
+    .all<{ instance_code: string }>();
+  return [...new Set([...rows, ...legacy].map((r) => r.instance_code))];
 }
 
 /** หนึ่งรอบของงานอ่านไฟล์ */
