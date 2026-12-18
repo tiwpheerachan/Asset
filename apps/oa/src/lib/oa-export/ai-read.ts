@@ -114,11 +114,52 @@ export function buildRequest(mime: string, data: string) {
   };
 }
 
-/** Flash-Lite บางครั้งคงปี พ.ศ. จากเอกสารไทย (2569-10-05) → แปลงเป็น ค.ศ. */
-export function gregorian<T extends Record<string, unknown>>(r: T): T {
+/**
+ * ปีในวันที่เอกสาร — Flash-Lite อ่านปีไทยพลาดบ่อย (เทียบกับ OA File Check 18 ธ.ค. 69: วันที่ไม่ตรง ~19%)
+ *  - พ.ศ. เต็ม 2569-10-05 → 2026-10-05
+ *  - พ.ศ. ย่อ "69" อ่านเป็น 2069 → 2026 (เฉพาะเมื่อผลอยู่ในช่วงที่เป็นไปได้)
+ *  - ปีที่ยังผิดปกติ (เก่ากว่า 5 ปี หรือเกินปีหน้า) เช่น 2016 แทน 2026 → ไม่เดา ติดธง low_confidence ให้คนตรวจ
+ */
+const PAST_YEARS = 5;
+export function fixDocDate<T extends Record<string, unknown>>(r: T, now = Date.now()): T {
   const d = r?.doc_date;
-  if (typeof d === "string" && /^25\d\d-/.test(d)) (r as Record<string, unknown>).doc_date = `${Number(d.slice(0, 4)) - 543}${d.slice(4)}`;
+  if (typeof d !== "string" || !/^\d{4}-/.test(d)) return r;
+  const ref = new Date(now).getUTCFullYear();
+  const ok = (y: number) => y >= ref - PAST_YEARS && y <= ref + 1;
+  let y = Number(d.slice(0, 4));
+  if (y >= 2500) y -= 543;
+  else if (!ok(y) && ok(y - 43) && y >= 2050) y -= 43;
+  const out = r as Record<string, unknown>;
+  out.doc_date = `${y}${d.slice(4)}`;
+  if (!ok(y)) {
+    const low = Array.isArray(out.low_confidence) ? (out.low_confidence as unknown[]) : [];
+    if (!low.includes("doc_date")) out.low_confidence = [...low, "doc_date"];
+  }
   return r;
+}
+/** ชื่อเดิม — ใช้ในโค้ด/เทสต์ที่มีอยู่ */
+export const gregorian = fixDocDate;
+
+/** ผล AI ที่เก็บไว้ก่อนแก้ → แก้ปีครั้งเดียว แล้วอัปเดตไฟล์ในเอกสาร */
+export async function fixStoredYearsOnce(now = Date.now()): Promise<number> {
+  const flag = await db.prepare(`SELECT value FROM app_meta WHERE key = 'ai_doc_year_fix_v1'`).get<{ value: string }>();
+  if (flag) return 0;
+  const ref = new Date(now).getUTCFullYear();
+  const rows = await db
+    .prepare(
+      `SELECT id::int AS id, instance_code, ai_final FROM oa_files
+        WHERE ai_status = 'done' AND ai_final->>'doc_date' ~ '^[0-9]{4}-'
+          AND (substr(ai_final->>'doc_date', 1, 4)::int < ? OR substr(ai_final->>'doc_date', 1, 4)::int > ?)`,
+    )
+    .all<{ id: number; instance_code: string; ai_final: Record<string, unknown> }>(ref - PAST_YEARS, ref + 1);
+  const codes = new Set<string>();
+  for (const r of rows) {
+    await db.prepare(`UPDATE oa_files SET ai_final = ?::jsonb WHERE id = ?`).run(JSON.stringify(fixDocDate(r.ai_final, now)), r.id);
+    codes.add(r.instance_code);
+  }
+  for (const c of codes) await refreshDocFiles(c).catch(() => {});
+  await db.prepare(`INSERT INTO app_meta (key, value) VALUES ('ai_doc_year_fix_v1', ?) ON CONFLICT (key) DO NOTHING`).run(String(rows.length));
+  return rows.length;
 }
 
 type GeminiResponse = {
@@ -202,6 +243,7 @@ export async function reuseDone(): Promise<string[]> {
 /** หนึ่งรอบของงานอ่านไฟล์ */
 export async function aiReadTick(limit = FILES_PER_RUN): Promise<AiTickResult> {
   const out: AiTickResult = { read: 0, done: 0, failed: 0, skipped: 0, busy: false, trialLeft: null, reused: 0 };
+  await fixStoredYearsOnce();
   const reusedCodes = await reuseDone();
   out.reused = reusedCodes.length;
   if (!fullMode()) {
