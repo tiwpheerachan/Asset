@@ -724,6 +724,8 @@ CREATE TABLE IF NOT EXISTS oa_feishu_seen (
   checked_ms    BIGINT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS oa_feishu_seen_status ON oa_feishu_seen(status, checked_ms);
+-- เวลาที่ยื่นใบ — ใบค้างที่ยื่นนานแล้วอ่านซ้ำห่างขึ้น (0 = ยังไม่รู้ → อ่านทุกชั่วโมงเหมือนเดิม)
+ALTER TABLE oa_feishu_seen ADD COLUMN IF NOT EXISTS start_ms BIGINT NOT NULL DEFAULT 0;
 
 -- ไฟล์แนบที่ดาวน์โหลดจาก Feishu (ในฟอร์ม + ในความคิดเห็น) เก็บใน storage.ts (R2/S3 หรือดิสก์)
 -- ai_* = ผลที่ AI อ่านจากไฟล์ (ใช้ในหน้าลงบัญชี) · ai_status: none | pending | done | error | skip

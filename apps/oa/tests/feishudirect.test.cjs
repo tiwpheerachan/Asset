@@ -112,6 +112,15 @@ describe("ดึงเอกสาร OA ตรงจาก Feishu: แปลง
     assert.equal(d.needsRead({ status: "PENDING", checked_ms: now - 61 * 60_000 }, now), true, "ใบค้าง เกินชั่วโมง");
     assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 3600_000 }, now), false, "ใบปิด เพิ่งอ่าน");
     assert.equal(d.needsRead({ status: "APPROVED", checked_ms: now - 25 * 3600_000 }, now), false, "ใบปิดที่ดึงแล้ว ไม่ดึงซ้ำ");
+    // ใบค้างอ่านซ้ำห่างขึ้นตามอายุใบ (18 ธ.ค. 69: คิวค้าง ~850 ทุกรอบ)
+    const H = 3600_000, D = 24 * H;
+    const pend = (checkedAgo, age) => d.needsRead({ status: "PENDING", checked_ms: now - checkedAgo, start_ms: age === undefined ? 0 : now - age }, now);
+    assert.equal(pend(61 * 60_000, 2 * D), true, "ยื่น 2 วัน: ทุกชั่วโมง");
+    assert.equal(pend(2 * H, 10 * D), false, "ยื่น 10 วัน: ยังไม่ถึง 6 ชม.");
+    assert.equal(pend(6 * H, 10 * D), true, "ยื่น 10 วัน: ครบ 6 ชม.");
+    assert.equal(pend(12 * H, 45 * D), false, "ยื่น 45 วัน: ยังไม่ถึงวัน");
+    assert.equal(pend(D, 45 * D), true, "ยื่น 45 วัน: วันละครั้ง");
+    assert.equal(pend(61 * 60_000, undefined), true, "ไม่รู้เวลายื่น: ทุกชั่วโมงเหมือนเดิม");
     assert.equal(d.localToLark("已通过"), "APPROVED");
     assert.equal(d.localToLark("已拒绝"), "REJECTED");
     assert.equal(d.localToLark("已撤回"), "CANCELED");
@@ -184,8 +193,9 @@ describe("ดึงเอกสาร OA ตรงจาก Feishu: เขีย
     const files = await h.db.prepare(`SELECT name, storage_name FROM oa_files WHERE instance_code = 'NEW-1' ORDER BY id`).all();
     assert.equal(files.length, 4);
     assert.ok(files.every((f) => f.storage_name === null), "ยังไม่ดาวน์โหลด");
-    const seen = await h.db.prepare(`SELECT status FROM oa_feishu_seen WHERE instance_code = 'NEW-1'`).get();
+    const seen = await h.db.prepare(`SELECT status, start_ms::float8 AS start_ms FROM oa_feishu_seen WHERE instance_code = 'NEW-1'`).get();
     assert.equal(seen.status, "PENDING");
+    assert.equal(Number(seen.start_ms), T0, "จดเวลายื่นไว้ใช้กำหนดรอบอ่านซ้ำ");
   });
 
   test("อ่านซ้ำ → อัปเดตแถวเดิม ไม่เพิ่มแถว ไม่เพิ่มไฟล์ซ้ำ", async () => {
