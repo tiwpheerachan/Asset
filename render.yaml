@@ -81,6 +81,12 @@ services:
         sync: false
       - key: ONEBOOK_SYNC_KEY
         sync: false
+      # ---------- สำเนาเอกสารที่อนุมัติแล้วเข้า oa_documents ของ ONEBOOK (หน้า /oa) — /api/onebook-mirror ----------
+      # GitHub Actions (oa-sync.yml) เรียกทุกชั่วโมงต่อจากรอบซิงก์ · URL โปรเจกต์ Supabase ของ ONEBOOK + service role key
+      - key: ONEBOOK_SUPABASE_URL
+        sync: false
+      - key: ONEBOOK_SERVICE_KEY
+        sync: false
       # ---------- AI (Gemini) อ่านไฟล์แนบ — ใบแจ้งหนี้/ใบเสร็จ (lib/oa-export/ai-read.ts) ----------
       # key เดียวกับ OA File Check · GEMINI_MODEL ว่าง = gemini-3.1-flash-lite · OA_AI_READ=false = ปิด
       - key: GEMINI_API_KEY

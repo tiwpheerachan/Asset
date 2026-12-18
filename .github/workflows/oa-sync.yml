@@ -6,12 +6,18 @@ name: OA hourly sync
 on:
   schedule:
     - cron: "5 * * * *"   # นาทีที่ 5 ของทุกชั่วโมง (เลี่ยงช่วงต้นชั่วโมงที่คิว GitHub แน่น)
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      onebook_full:
+        description: "ส่งเอกสารที่อนุมัติแล้วทุกใบเข้า ONEBOOK (เติมย้อนหลัง) — ปกติส่งเฉพาะ 48 ชม. ล่าสุด"
+        type: boolean
+        default: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # ซิงก์รอได้ 9 นาที + ส่งเข้า ONEBOOK อีกไม่กี่นาที · รอบเติมย้อนหลังวนได้ถึง 30 ช่วงจึงให้นานกว่า
+    timeout-minutes: ${{ inputs.onebook_full && 120 || 15 }}
     steps:
       - name: Trigger sync on shd-oa
         env:
@@ -37,3 +43,29 @@ jobs:
           elif [ "$code" != "200" ]; then
             echo "::error::เว็บตอบ HTTP $code: $(head -c 500 resp.txt)"; exit 1
           fi
+
+      # ส่งต่อเข้า ONEBOOK (หน้า /oa) แม้ขั้นบนล้ม — ใบที่ซิงก์เข้ามาแล้วรอบก่อนๆ ยังต้องตามไปให้ครบ
+      - name: Mirror approved docs to ONEBOOK
+        if: always()
+        env:
+          OA_SYNC_SECRET: ${{ secrets.OA_SYNC_SECRET }}
+          FULL: ${{ inputs.onebook_full && '1' || '' }}
+        run: |
+          after=""
+          # รอบเต็มมีหลายหมื่นใบ เว็บตอบทีละช่วง (done:false + next) — วนจนครบ แต่ไม่เกิน 30 รอบกันค้าง
+          for i in $(seq 1 30); do
+            q=""
+            [ -n "$FULL" ] && q="?full=1&after=$after"
+            set +e
+            code=$(curl -sS -m 290 -o resp.txt -w "%{http_code}" -X POST "https://shd-oa.onrender.com/api/onebook-mirror$q" \
+              -H "Authorization: Bearer $OA_SYNC_SECRET")
+            rc=$?
+            set -e
+            echo "HTTP $code"; cat resp.txt 2>/dev/null || true; echo
+            if [ $rc -ne 0 ]; then echo "::error::เรียกเว็บไม่สำเร็จ (curl exit $rc)"; exit 1; fi
+            if [ "$code" != "200" ]; then echo "::error::เว็บตอบ HTTP $code: $(head -c 500 resp.txt)"; exit 1; fi
+            if [ -z "$FULL" ] || grep -q '"done":true' resp.txt; then exit 0; fi
+            after=$(sed -n 's/.*"next":"\([^"]*\)".*/\1/p' resp.txt)
+            [ -n "$after" ] || { echo "::error::ไม่ได้ค่า next จากเว็บ"; exit 1; }
+          done
+          echo "::error::ยังส่งไม่ครบหลัง 30 รอบ — กดรันซ้ำได้ (ส่งซ้ำไม่เป็นไร)"; exit 1
