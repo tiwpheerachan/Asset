@@ -40,7 +40,8 @@ const DB_SLOW_MS = 1_000;               // SELECT 1 ช้ากว่านี�
 const CLOSED_RECHECK_MS = DAY;
 const PENDING_RECHECK_MS = 60 * 60_000; // ใบค้าง: อ่านซ้ำทุกชั่วโมง (เท่า OA File Check) — ไม่ใช่ทุกรอบ ไม่งั้นกินโควตาจนใบใหม่ไม่ได้อ่าน
 const OLD_PENDING_PER_RUN = 40;
-const FILES_PER_RUN = 20;
+const FILES_PER_RUN = Number(process.env.OA_FILES_PER_RUN) || 20;
+const MAX_FILE_TRIES = 5;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export const DIRECT_PREFIX = "fs:";
@@ -608,38 +609,91 @@ export function guessMime(name: string, header?: string | null): string {
   return MIME[(name.split(".").pop() ?? "").toLowerCase()] ?? (h || "application/octet-stream");
 }
 
-/** ดาวน์โหลดไฟล์ที่ยังไม่มีในที่เก็บ — ลองซ้ำได้ 5 ครั้ง (ลิงก์ใหม่มาทุกครั้งที่อ่านใบซ้ำ) */
-async function downloadPendingFiles(limit: number, deadline: number): Promise<{ ok: number; failed: number; codes: Set<string> }> {
+/**
+ * ดาวน์โหลดไฟล์ที่ยังไม่มีในที่เก็บ
+ *
+ * ลิงก์ไฟล์ของ Feishu อายุสั้น (OA File Check โหลดทันทีหลังอ่านใบ) — ลิงก์ที่จดไว้ตอนอ่านใบหมดอายุก่อนถึงคิว
+ * 17 ธ.ค. 69: ทุกรอบโหลดไม่ได้เลย (0/20) เพราะหยิบไฟล์เก่าสุดก่อนด้วยลิงก์ที่หมดอายุแล้ว ไฟล์ใหม่ไม่ถึงคิว
+ * → อ่านใบจาก Feishu ใหม่เพื่อขอลิงก์สดก่อนโหลดทุกครั้ง และไล่ไฟล์ใหม่ก่อน
+ */
+export async function downloadPendingFiles(limit: number, deadline: number): Promise<{ ok: number; failed: number; codes: Set<string>; firstError: string }> {
+  await resetTriesOnce();
   const rows = await db
-    .prepare(`SELECT id::int AS id, instance_code, name, url FROM oa_files WHERE storage_name IS NULL AND tries < 5 AND url <> '' ORDER BY id LIMIT ?`)
-    .all<{ id: number; instance_code: string; name: string; url: string }>(limit);
-  let ok = 0, failed = 0;
+    .prepare(`SELECT id::int AS id, instance_code, src_key, name FROM oa_files WHERE storage_name IS NULL AND tries < ? ORDER BY id DESC LIMIT ?`)
+    .all<{ id: number; instance_code: string; src_key: string; name: string }>(MAX_FILE_TRIES, limit);
+  let ok = 0, failed = 0, firstError = "";
   const codes = new Set<string>();
-  for (const r of rows) {
+  const fail = async (id: number, msg: string, giveUp = false) => {
+    await db
+      .prepare(`UPDATE oa_files SET tries = ${giveUp ? "?" : "tries + 1"}, error = ? WHERE id = ?`)
+      .run(...(giveUp ? [MAX_FILE_TRIES] : []), msg.slice(0, 300), id);
+    failed++;
+    firstError ||= msg;
+  };
+
+  const byDoc = new Map<string, typeof rows>();
+  for (const r of rows) byDoc.set(r.instance_code, [...(byDoc.get(r.instance_code) ?? []), r]);
+
+  for (const [code, files] of byDoc) {
     if (Date.now() > deadline) break;
+    let fresh: Map<string, string>;
     try {
-      const res = await fetch(r.url, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > MAX_FILE_BYTES) throw new Error(`ไฟล์ใหญ่เกิน ${MAX_FILE_BYTES / 1024 / 1024} MB`);
-      const mime = guessMime(r.name, res.headers.get("content-type"));
-      const sha = createHash("sha256").update(buf).digest("hex");
-      const ext = (r.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? "bin").toLowerCase();
-      const storageName = `oa-${sha.slice(0, 32)}.${ext}`;
-      await putFile(storageName, buf, mime);
-      // AI อ่านเฉพาะ PDF/รูป (ใบแจ้งหนี้/ใบเสร็จ) — ไฟล์อื่นข้าม
-      const aiStatus = /pdf|image\//i.test(mime) ? "pending" : "skip";
-      await db
-        .prepare(`UPDATE oa_files SET storage_name = ?, mime = ?, size = ?, sha256 = ?, error = NULL, ai_status = CASE WHEN ai_status = 'none' THEN ? ELSE ai_status END WHERE id = ?`)
-        .run(storageName, mime, buf.length, sha, aiStatus, r.id);
-      ok++;
-      codes.add(r.instance_code);
+      fresh = new Map(collectFiles(await getInstance(code)).map((f) => [f.src_key, f.url]));
     } catch (e) {
-      await db.prepare(`UPDATE oa_files SET tries = tries + 1, error = ? WHERE id = ?`).run((e as Error).message.slice(0, 300), r.id);
-      failed++;
+      for (const f of files) await fail(f.id, `อ่านใบจาก Feishu ไม่ได้: ${(e as Error).message}`);
+      continue;
+    }
+    for (const r of files) {
+      if (Date.now() > deadline) break;
+      const url = fresh.get(r.src_key);
+      // ไฟล์ถูกลบออกจากใบแล้ว → เลิกลอง
+      if (!url) { await fail(r.id, "ไม่พบไฟล์นี้ในใบแล้ว", true); continue; }
+      try {
+        const res = await fetchFile(url);
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > MAX_FILE_BYTES) throw new Error(`ไฟล์ใหญ่เกิน ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+        const mime = guessMime(r.name, res.headers.get("content-type"));
+        const sha = createHash("sha256").update(buf).digest("hex");
+        const ext = (r.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? "bin").toLowerCase();
+        const storageName = `oa-${sha.slice(0, 32)}.${ext}`;
+        await putFile(storageName, buf, mime);
+        // AI อ่านเฉพาะ PDF/รูป (ใบแจ้งหนี้/ใบเสร็จ) — ไฟล์อื่นข้าม
+        const aiStatus = /pdf|image\//i.test(mime) ? "pending" : "skip";
+        await db
+          .prepare(`UPDATE oa_files SET storage_name = ?, mime = ?, size = ?, sha256 = ?, url = ?, error = NULL, ai_status = CASE WHEN ai_status = 'none' THEN ? ELSE ai_status END WHERE id = ?`)
+          .run(storageName, mime, buf.length, sha, url, aiStatus, r.id);
+        ok++;
+        codes.add(r.instance_code);
+      } catch (e) {
+        await fail(r.id, (e as Error).message);
+      }
     }
   }
-  return { ok, failed, codes };
+  return { ok, failed, codes, firstError };
+}
+
+/** โหลดไฟล์ · Feishu ยุ่ง (429/5xx) ลองซ้ำ · ลิงก์ใช้ไม่ได้ Feishu ตอบเป็น JSON แทนไฟล์ → นับว่าล้ม */
+async function fetchFile(url: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { cache: "no-store" });
+    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      continue;
+    }
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || type.startsWith("application/json")) {
+      const body = (await res.text().catch(() => "")).slice(0, 120);
+      throw new Error(`HTTP ${res.status}${body ? ` ${body}` : ""}`);
+    }
+    return res;
+  }
+}
+
+/** ไฟล์ที่เคยล้มครบ 5 ครั้งด้วยลิงก์หมดอายุ (ก่อนแก้) → ให้ลองใหม่ด้วยลิงก์สดอีกรอบ (ทำครั้งเดียว) */
+async function resetTriesOnce(): Promise<void> {
+  if (await metaGet<boolean>("oa_files_tries_reset_v1", false)) return;
+  await db.prepare(`UPDATE oa_files SET tries = 0 WHERE storage_name IS NULL AND tries > 0`).run();
+  await metaSet("oa_files_tries_reset_v1", true);
 }
 
 /** อัปเดตรายการไฟล์ในเอกสาร (หลังดาวน์โหลด/AI อ่านเสร็จ) */
@@ -775,7 +829,7 @@ async function pool<T>(items: T[], n: number, run: Run, fn: (x: T) => Promise<vo
 
 export type DirectSyncResult = {
   forms: number; listed: number; read: number; added: number; updated: number;
-  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string; queued: number; skippedLocal: number;
+  backfilling: string[]; filesOk: number; filesFailed: number; errors: string[]; ms: number; stopped: string; queued: number; skippedLocal: number; fileError?: string;
 };
 
 export async function syncFeishuDirect(opts: { budgetMs?: number; source?: string; maxReads?: number } = {}): Promise<DirectSyncResult> {
@@ -893,7 +947,7 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   // (4) ดาวน์โหลดไฟล์แนบที่ยังไม่มี
   if (Date.now() < run.deadline && !run.stopped.startsWith("ฐานข้อมูล")) {
     const d = await downloadPendingFiles(FILES_PER_RUN, run.deadline);
-    r.filesOk = d.ok; r.filesFailed = d.failed;
+    r.filesOk = d.ok; r.filesFailed = d.failed; r.fileError = d.firstError;
     for (const code of d.codes) await refreshDocFiles(code).catch(() => {});
   }
 
@@ -928,6 +982,7 @@ export function startFeishuDirectScheduler() {
         `[feishu-sync] ฟอร์ม ${r.forms} · พบ ${r.listed} · มีในเครื่องแล้ว(จบแล้ว) ${r.skippedLocal} · ต้องอ่าน ${r.queued} · อ่าน ${r.read} (ใหม่ ${r.added}) · ไฟล์ ${r.filesOk}/${r.filesOk + r.filesFailed}` +
           (r.backfilling.length ? ` · กำลังดึงย้อนหลัง: ${r.backfilling.join(", ")}` : "") +
           (r.stopped ? ` · หยุด: ${r.stopped}` : "") +
+          (r.fileError ? ` · ไฟล์ล้ม: ${r.fileError.slice(0, 120)}` : "") +
           (r.errors.length ? ` · error ${r.errors.length}: ${r.errors[0]}` : ""),
       );
     } catch (e) {
