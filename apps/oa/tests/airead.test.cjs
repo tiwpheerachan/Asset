@@ -58,7 +58,35 @@ describe("AI (Gemini) อ่านไฟล์แนบ OA", () => {
     assert.equal(s.properties.items.items.additionalProperties, undefined);
     assert.equal(ai.gregorian({ doc_date: "2569-10-05" }).doc_date, "2026-10-05");
     assert.equal(ai.gregorian({ doc_date: "2026-10-05" }).doc_date, "2026-10-05");
+    // ปีไทยที่อ่านพลาด (เทียบ OA File Check 18 ธ.ค. 69)
+    const NOW = Date.parse("2026-12-18T00:00:00Z");
+    const fx = (d, low) => ai.fixDocDate({ doc_date: d, low_confidence: low }, NOW);
+    assert.equal(fx("2069-11-30").doc_date, "2026-11-30", "พ.ศ. ย่อ 69 อ่านเป็น 2069");
+    assert.equal(fx("2069-11-30").low_confidence, undefined, "แก้ได้ = ไม่ต้องติดธง");
+    assert.equal(fx("2024-07-20").doc_date, "2024-07-20", "ปีจริงในช่วงปกติ ไม่แตะ");
+    assert.equal(fx("2016-11-11").doc_date, "2016-11-11", "ไม่เดาปี");
+    assert.deepEqual(fx("2016-11-11", ["seller"]).low_confidence, ["seller", "doc_date"], "ปีผิดปกติ → ติดธงให้คนตรวจ");
+    assert.deepEqual(fx("2016-11-11", ["doc_date"]).low_confidence, ["doc_date"], "ไม่ติดธงซ้ำ");
+    assert.equal(fx("2050-01-01").doc_date, "2050-01-01", "แปลงแล้วยังไม่สมเหตุผล → ไม่แปลง");
     assert.equal(ai.aiModel(), "gemini-3.1-flash-lite");
+  });
+
+  test("ผล AI ที่เก็บไว้ก่อนแก้: แก้ปีครั้งเดียว", async () => {
+    const NOW = Date.parse("2026-12-18T00:00:00Z");
+    await h.db.prepare("DELETE FROM oa_files").run();
+    await h.db.prepare("DELETE FROM app_meta WHERE key = 'ai_doc_year_fix_v1'").run();
+    const put = (k, d) => h.db.prepare(`INSERT INTO oa_files (instance_code, src_key, name, mime, storage_name, ai_status, ai_final) VALUES ('Y1', ?, 'x.pdf', 'application/pdf', 'oa-a.pdf', 'done', ?::jsonb)`).run(k, JSON.stringify({ doc_date: d, total: 1 }));
+    await put("a", "2069-10-30");
+    await put("b", "2016-11-20");
+    await put("c", "2026-11-01");
+    assert.equal(await ai.fixStoredYearsOnce(NOW), 2);
+    const got = await h.db.prepare(`SELECT src_key, ai_final FROM oa_files WHERE instance_code = 'Y1' ORDER BY src_key`).all();
+    assert.equal(got[0].ai_final.doc_date, "2026-10-30");
+    assert.deepEqual(got[1].ai_final.low_confidence, ["doc_date"]);
+    assert.equal(got[2].ai_final.doc_date, "2026-11-01");
+    await put("d", "2069-01-01");
+    assert.equal(await ai.fixStoredYearsOnce(NOW), 0, "ทำครั้งเดียว");
+    await h.db.prepare("DELETE FROM oa_files").run();
   });
 
   test("อ่าน PDF/รูป ได้ผล · ไฟล์ชนิดอื่นข้าม · ผลขึ้นในเอกสาร", async () => {
