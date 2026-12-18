@@ -39,6 +39,13 @@ const DEFAULT_BUDGET_MS = 5 * 60_000;
 const DB_SLOW_MS = 1_000;               // SELECT 1 ช้ากว่านี้ = ฐานข้อมูลเริ่มแน่น → หยุดรอบทันที
 const CLOSED_RECHECK_MS = DAY;
 const PENDING_RECHECK_MS = 60 * 60_000; // ใบค้าง: อ่านซ้ำทุกชั่วโมง (เท่า OA File Check) — ไม่ใช่ทุกรอบ ไม่งั้นกินโควตาจนใบใหม่ไม่ได้อ่าน
+// 18 ธ.ค. 69: ใบค้างในช่วง 60 วันมี ~1,470 ใบ (ยื่นไม่เกิน 7 วันแค่ ~420) แต่อ่านได้ 600 ใบ/ชม. → คิวค้าง ~850 ทุกรอบ
+// ใบที่ยื่นนานแล้วแทบไม่ขยับ → อ่านซ้ำห่างขึ้นตามอายุใบ
+const PENDING_RECHECK_BY_AGE: [maxAgeMs: number, everyMs: number][] = [
+  [7 * DAY, PENDING_RECHECK_MS],
+  [30 * DAY, 6 * 60 * 60_000],
+  [Infinity, DAY],
+];
 const OLD_PENDING_PER_RUN = 40;
 const FILES_PER_RUN = Number(process.env.OA_FILES_PER_RUN) || 20;
 const MAX_FILE_TRIES = 5;
@@ -350,10 +357,19 @@ export function chunks(from: number, to: number, size = CHUNK_MS): [number, numb
   return out;
 }
 
+export type Seen = { status: string; checked_ms: number; start_ms?: number };
+
+/** ใบค้างต้องอ่านซ้ำทุกกี่ ms — ตามอายุใบ (ไม่รู้เวลายื่น = ทุกชั่วโมง) */
+export function pendingRecheckMs(startMs: number | undefined, now: number): number {
+  if (!startMs) return PENDING_RECHECK_MS;
+  const age = now - startMs;
+  return PENDING_RECHECK_BY_AGE.find(([max]) => age < max)![1];
+}
+
 /** ใบนี้ต้องอ่านรายละเอียดรอบนี้ไหม */
-export function needsRead(seen: { status: string; checked_ms: number } | undefined, now: number): boolean {
+export function needsRead(seen: Seen | undefined, now: number): boolean {
   if (!seen) return true;
-  if (!DONE.has(seen.status)) return now - seen.checked_ms >= PENDING_RECHECK_MS;
+  if (!DONE.has(seen.status)) return now - seen.checked_ms >= pendingRecheckMs(seen.start_ms, now);
   return false; // ใบที่จบแล้วและเคยดึงแล้ว ไม่ดึงซ้ำ
 }
 
@@ -537,12 +553,12 @@ async function ensureTable(f: Form, approvalName: string): Promise<void> {
   if (!f.name) f.name = approvalName;
 }
 
-async function seenMap(codes: string[]): Promise<Map<string, { status: string; checked_ms: number }>> {
+async function seenMap(codes: string[]): Promise<Map<string, Seen>> {
   if (!codes.length) return new Map();
   const rows = await db
-    .prepare(`SELECT instance_code, status, checked_ms::float8 AS checked_ms FROM oa_feishu_seen WHERE instance_code = ANY(?::text[])`)
-    .all<{ instance_code: string; status: string; checked_ms: number }>(codes);
-  return new Map(rows.map((r) => [r.instance_code, { status: r.status, checked_ms: Number(r.checked_ms) }]));
+    .prepare(`SELECT instance_code, status, checked_ms::float8 AS checked_ms, start_ms::float8 AS start_ms FROM oa_feishu_seen WHERE instance_code = ANY(?::text[])`)
+    .all<{ instance_code: string; status: string; checked_ms: number; start_ms: number }>(codes);
+  return new Map(rows.map((r) => [r.instance_code, { status: r.status, checked_ms: Number(r.checked_ms), start_ms: Number(r.start_ms) }]));
 }
 
 type Row = { record_id: string; table_id: string; fields: Record<string, unknown> };
@@ -783,10 +799,11 @@ export async function syncOneInstance(code: string, form?: Form): Promise<"added
   }
   await db
     .prepare(
-      `INSERT INTO oa_feishu_seen (instance_code, approval_code, status, checked_ms) VALUES (?, ?, ?, ?)
-       ON CONFLICT (instance_code) DO UPDATE SET status = EXCLUDED.status, checked_ms = EXCLUDED.checked_ms, approval_code = EXCLUDED.approval_code`,
+      `INSERT INTO oa_feishu_seen (instance_code, approval_code, status, checked_ms, start_ms) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (instance_code) DO UPDATE SET status = EXCLUDED.status, checked_ms = EXCLUDED.checked_ms, approval_code = EXCLUDED.approval_code,
+         start_ms = CASE WHEN EXCLUDED.start_ms > 0 THEN EXCLUDED.start_ms ELSE oa_feishu_seen.start_ms END`,
     )
-    .run(code, f.code, lark, now);
+    .run(code, f.code, lark, now, Number(inst.start_time) || 0);
   return existing ? "updated" : "added";
 }
 
@@ -862,7 +879,7 @@ export async function syncFeishuDirect(opts: { budgetMs?: number; source?: strin
   };
 
   // (2)(3) ใบที่สร้างใน 60 วันล่าสุด — ลิสต์ทุกฟอร์มก่อน (เรียก Feishu อย่างเดียว) แล้วอ่านตามคิวรวม
-  const queue: { code: string; f: Form; seen?: { status: string; checked_ms: number } }[] = [];
+  const queue: { code: string; f: Form; seen?: Seen }[] = [];
   for (const f of forms) {
     if (Date.now() > run.deadline) break;
     try {
