@@ -5,6 +5,7 @@
 # หมายเหตุ region: singapore ใกล้ไทยสุด · plan free ใช้ลองได้ (DB free หมดอายุ ~30 วัน,
 # เว็บ free หลับเมื่อไม่มีคนเข้าแล้วตื่นช้า ~50 วินาที) — ใช้งานจริงแนะนำ starter
 
+# shd-db บน Render ไม่ได้ใช้แล้ว (ย้ายไป Cloud SQL 18 ธ.ค. 69) — เก็บไว้เผื่อย้อนกลับ ~1 สัปดาห์แล้วค่อยลบ
 databases:
   - name: shd-db
     databaseName: shd_platform
@@ -25,10 +26,12 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      # ฐานข้อมูลอยู่ที่ GCP Cloud SQL (shd-oa-db, project elated-channel-468406-t4) ตั้งแต่ 18 ธ.ค. 69
+      # ใส่เองใน Render: postgresql://shd_app:<รหัสจาก Secret Manager shd-oa-db-password>@136.85.96.90:5432/shd_platform
+      # ห้ามต่อท้าย ?sslmode=require — node-postgres จะตรวจใบรับรองแบบเข้มแล้วต่อ Cloud SQL ไม่ได้ (โค้ดเปิด SSL ให้เองอยู่แล้ว)
+      # Cloud SQL รับเฉพาะ IP ขาออกของ Render 74.220.52.0/24, 74.220.60.0/24
       - key: DATABASE_URL
-        fromDatabase:
-          name: shd-db
-          property: connectionString
+        sync: false
       - key: TZ
         value: Asia/Bangkok
       # เปิดให้ล็อกอินด้วยอีเมล/รหัสผ่านในแอป (ค่า default ของโค้ดคือ false = SSO อย่างเดียว)
@@ -112,10 +115,9 @@ services:
       - key: NODE_VERSION
         value: "20"
       # Postgres ก้อนเดียวกับ OA (Asset ใช้ schema fa — สร้างเองอัตโนมัติตอนรันครั้งแรก)
+      # ค่าเดียวกับ shd-oa (Cloud SQL) — ใส่เองใน Render
       - key: DATABASE_URL
-        fromDatabase:
-          name: shd-db
-          property: connectionString
+        sync: false
       - key: TZ
         value: Asia/Bangkok
       # URL ของเว็บ OA (ให้ Asset ยิงไปดึงคำขอ/ส่ง callback)
