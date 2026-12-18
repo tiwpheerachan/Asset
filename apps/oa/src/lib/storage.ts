@@ -136,6 +136,27 @@ export async function getFile(name: string): Promise<Buffer | null> {
   return fs.readFile(path.join(UPLOAD_DIR, safe)).catch(() => null);
 }
 
+/**
+ * ไฟล์ของ OA File Check ในถังเดิม (R2 ถัง oa-files, ชื่อ backups/files/...) — อ่านด้วย client เดียวกัน
+ * เปิดใช้เมื่อตั้ง LEGACY_S3_BUCKET (กุญแจ S3_* ต้องอ่านถังนั้นได้) · ไม่ตั้ง = ปิด (คืน null)
+ */
+const legacyBucket = () => (process.env.LEGACY_S3_BUCKET ?? "").trim();
+export const legacyStorageEnabled = () => usingS3 && legacyBucket() !== "";
+
+export async function getLegacyFile(key: string): Promise<Buffer | null> {
+  if (!legacyStorageEnabled()) return null;
+  // ชื่อมาจากตารางที่เราโหลดเอง แต่กันไว้ไม่ให้อ่านนอกโฟลเดอร์ไฟล์แนบ
+  if (!key.startsWith("backups/files/") || key.split("/").includes("..")) return null;
+  try {
+    const { GetObjectCommand } = await import("@aws-sdk/client-s3");
+    const res = await (await client()).send(new GetObjectCommand({ Bucket: legacyBucket(), Key: key }));
+    const bytes = await res.Body?.transformToByteArray();
+    return bytes ? Buffer.from(bytes) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** ลบทั้งสองที่เสมอ — ไฟล์เก่าที่ย้ายแล้วอาจยังมีสำเนาค้างบนดิสก์ */
 export async function deleteFile(name: string): Promise<void> {
   const safe = safeName(name);

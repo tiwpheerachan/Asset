@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { oaExportConfig } from "@/lib/oa-export/client";
 import { db } from "@/lib/db";
-import { getFile } from "@/lib/storage";
+import { getFile, getLegacyFile, legacyStorageEnabled } from "@/lib/storage";
 import { verifyFileSig } from "@/lib/onebook/file-link";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +25,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const fileId = String(id).replace(/[^0-9]/g, "");
   if (!fileId) return new NextResponse("bad id", { status: 400 });
   const forceDownload = new URL(req.url).searchParams.get("dl") === "1";
+
+  // ไฟล์ของเอกสารเดิม: เปิดตรงจาก R2 ก่อน · ไม่มีในตาราง/ยังไม่เปิดใช้/อ่านไม่ได้ → ขอผ่าน OA File Check เหมือนเดิม
+  if (legacyStorageEnabled()) {
+    const own = await serveLegacy(Number(fileId), forceDownload);
+    if (own) return own;
+  }
 
   const { base, key } = oaExportConfig();
   const upstream = await fetch(`${base}/api/export/v1/files/${fileId}`, {
@@ -68,5 +74,23 @@ async function serveOwn(id: number, forceDownload: boolean): Promise<NextRespons
   headers.set("content-security-policy", "frame-ancestors 'self'");
   headers.set("x-content-type-options", "nosniff");
   headers.set("cache-control", "private, max-age=300");
+  return new NextResponse(new Uint8Array(buf), { status: 200, headers });
+}
+
+async function serveLegacy(id: number, forceDownload: boolean): Promise<NextResponse | null> {
+  const row = await db
+    .prepare(`SELECT name, mime, object_key FROM oa_legacy_files WHERE id = ?`)
+    .get<{ name: string; mime: string; object_key: string }>(id);
+  if (!row) return null;
+  const buf = await getLegacyFile(row.object_key);
+  if (!buf) return null;
+  const headers = new Headers();
+  headers.set("content-type", row.mime || "application/octet-stream");
+  headers.set("content-length", String(buf.length));
+  headers.set("content-disposition", `${forceDownload ? "attachment" : "inline"}; filename*=utf-8''${encodeURIComponent(row.name)}`);
+  headers.set("content-security-policy", "frame-ancestors 'self'");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("cache-control", "private, max-age=300");
+  headers.set("x-oa-file-source", "r2");
   return new NextResponse(new Uint8Array(buf), { status: 200, headers });
 }

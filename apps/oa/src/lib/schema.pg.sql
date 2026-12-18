@@ -751,3 +751,23 @@ CREATE TABLE IF NOT EXISTS oa_files (
 );
 CREATE INDEX IF NOT EXISTS oa_files_pending ON oa_files(id) WHERE storage_name IS NULL;
 CREATE INDEX IF NOT EXISTS oa_files_sha ON oa_files(sha256) WHERE ai_status IN ('done', 'pending');
+
+-- ไฟล์แนบของเอกสารเดิมจาก OA File Check (เครื่อง oa-file-check) — ตัวไฟล์อยู่ใน R2 ถัง oa-files อยู่แล้ว
+-- id = เลขไฟล์ใน OA File Check (ลิงก์ /api/export/v1/files/<id> ในเอกสารเดิม) · โหลดครั้งเดียวด้วย scripts/legacy-files-export.py
+-- ใช้เปิดไฟล์ตรงจาก R2 แทนการขอผ่านเครื่อง OA File Check → ปิดเครื่องนั้นได้โดยไฟล์ไม่หาย
+CREATE TABLE IF NOT EXISTS oa_legacy_files (
+  id          BIGINT PRIMARY KEY,
+  oa_key      TEXT NOT NULL DEFAULT '',
+  name        TEXT NOT NULL DEFAULT '',
+  mime        TEXT NOT NULL DEFAULT '',
+  size        BIGINT NOT NULL DEFAULT 0,
+  sha256      TEXT NOT NULL DEFAULT '',
+  object_key  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oa_legacy_files_sha ON oa_legacy_files(sha256);
+-- ผล AI ที่ OA File Check อ่านไว้แล้ว (ส่วนใหญ่รุ่น gemini-3.8-flash) — ไฟล์ใหม่ที่ sha256 ตรงกันใช้ผลนี้ ไม่ส่ง AI อ่านซ้ำ
+CREATE TABLE IF NOT EXISTS oa_legacy_ai (
+  sha256  TEXT PRIMARY KEY,
+  final   JSONB NOT NULL,
+  model   TEXT NOT NULL DEFAULT ''
+);
