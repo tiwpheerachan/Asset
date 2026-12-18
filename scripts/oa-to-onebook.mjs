@@ -15,7 +15,16 @@ if (!DB || !OB_URL || !OB_KEY) { console.error('❌ ขาด DATABASE_URL / ONE
 
 const AMOUNT_RE = /amount|总额|金额|ยอด|รวม|total|合计/i;
 const d10 = (v) => { const s = String(v ?? ''); const m = s.match(/(\d{4})[-/](\d{2})[-/](\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
-const num = (v) => { const n = Number(String(v ?? '').replace(/[^0-9.-]/g, '')); return Number.isFinite(n) && n !== 0 ? n : null; };
+// เอาเฉพาะตัวเลขจำนวนแรก — แบบเดิมลบทุกอักขระที่ไม่ใช่ตัวเลขทิ้ง ช่องที่มีหลายยอด ("12,232 / 305,338") จึงถูกต่อกันจนได้ยอดระดับ 10^100
+// ยอดเกินล้านล้านถือว่าอ่านผิด เก็บเป็น null ดีกว่าเก็บตัวเลขเพี้ยนเข้า ONEBOOK
+const NUM_RE = /(?<![\d.])-?(?:\d{1,3}(?:,\d{3}(?!\d))+|\d+)(?:\.\d+)?/;
+const MAX_AMOUNT = 1e12;
+const num = (v) => {
+  if (Array.isArray(v)) v = v[0];
+  const m = typeof v === 'number' ? [String(v)] : String(v ?? '').match(NUM_RE);
+  const n = m ? Number(m[0].replace(/,/g, '')) : NaN;
+  return Number.isFinite(n) && n !== 0 && Math.abs(n) < MAX_AMOUNT ? n : null;
+};
 const first = (f, keys) => { for (const k of keys) { const v = f?.[k]; if (v != null && v !== '') return String(v); } return null; };
 
 function mapRow(table_id, record_id, oa) {
